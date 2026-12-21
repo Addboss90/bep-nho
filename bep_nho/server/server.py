@@ -100,7 +100,7 @@ def validate_state(state):
     orders = state.get("orders", [])
     if not isinstance(orders, list) or len(orders) not in (0, 3): return "invalid orders"
     for order in orders:
-        if not isinstance(order, dict) or not isinstance(order.get("kind"), int) or not 0 <= order["kind"] <= 6 or not isinstance(order.get("tier"), int) or not 1 <= order["tier"] <= 7 or not isinstance(order.get("who"), int) or not 0 <= order["who"] <= 5:
+        if not isinstance(order, dict) or not isinstance(order.get("kind"), int) or not 0 <= order["kind"] <= 6 or not isinstance(order.get("tier"), int) or not 1 <= order["tier"] <= 7 or not isinstance(order.get("who"), int) or not 0 <= order["who"] <= 63:
             return "invalid order"
     return None
 

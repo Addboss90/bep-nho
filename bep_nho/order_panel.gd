@@ -17,6 +17,16 @@ const SLOTS := 3
 const CUSTOMERS := [
     ["Bé Na", Color("#f29bb2")], ["Ông Tư", Color("#8fb3d9")], ["Cô Mai", Color("#f2c46d")],
     ["Chú Bảy", Color("#8fd19e")], ["Bà Ba", Color("#c9a3e6")], ["Anh Khoa", Color("#f0a070")],
+    # 21/12 chủ thêm 27 khách (ảnh assets/customers/6..32.svg). Thứ tự KHÔNG được đổi: bản lưu giữ số "who".
+    ["Nhi Anh", Color("#f7b6c8")], ["Minh Hải", Color("#9ec5f0")], ["Minh Luân", Color("#9fe0d6")],
+    ["Mẹ Trâm", Color("#f5a3a3")], ["Cậu Viêm", Color("#d9c3a5")], ["Má", Color("#e7c3a0")],
+    ["Long Lùn", Color("#b8e0a0")], ["Đạt Hói", Color("#cfd8e0")], ["Su Su", Color("#ffd59e")],
+    ["SuBin", Color("#a9d8ff")], ["Chị Gà", Color("#fff0a0")], ["Cậu Thái", Color("#c8c0e8")],
+    ["Cậu Quang", Color("#a8e6ff")], ["Mợ Thuỷ", Color("#a8c8f0")], ["Anh 6", Color("#f0b090")],
+    ["Anh 7", Color("#a0d8b0")], ["Bảo Long", Color("#ffe08a")], ["Anh Lộc", Color("#e0c8a8")],
+    ["Anh Sen", Color("#c0e0c0")], ["Chuột", Color("#d8dce8")], ["Bơ", Color("#fff0c0")],
+    ["Gạo", Color("#e6eef5")], ["Mì", Color("#ffd8b0")], ["Mi Mi", Color("#f5e0e8")],
+    ["Mây Mây", Color("#dfe7ef")], ["Gấu", Color("#e8d2b8")], ["Vằn", Color("#f0e0c0")],
 ]
 const OK_COLOR := Color("#8dffb0")
 

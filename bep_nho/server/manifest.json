@@ -1,7 +1,7 @@
 {
-    "version_code":  11,
-    "version_name":  "0.5.5",
+    "version_code":  12,
+    "version_name":  "0.5.6",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "e3ff9293f3a466035a96b4c44905332f80bd6a89e96bc1dfcedc0f1dac6b41b5",
-    "notes":  "Cập nhật ngay trong game (tự tải, có thanh tiến trình, rồi mở màn hình cài đặt). Khách hàng có ảnh đại diện mới phong cách Việt."
+    "sha256":  "66aa75d2a6c60db21912860add773518550d3a79671eb7df44b8807fe9794c7d",
+    "notes":  "Thêm 27 khách hàng mới có ảnh đại diện riêng (Nhi Anh, Minh Hải, Má, Mợ Thuỷ, Gấu, Vằn...). Tổng 33 khách."
 }
