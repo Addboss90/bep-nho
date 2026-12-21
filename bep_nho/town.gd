@@ -410,18 +410,31 @@ func _do_build() -> void:
     var finished := false
     if done >= 5:
         finished = true
-    _scene.done = done
-    _scene.focus = done - 1
-    _scene.pop = 1.0
-    var tw2 := create_tween()
-    tw2.tween_property(_scene, "pop", 0.0, 0.9).set_trans(Tween.TRANS_SINE)
+    var new_done := done
     if finished:
         area += 1
         done = 0
-        get_tree().create_timer(1.2).timeout.connect(refresh)
-    else:
-        refresh()
-    task_completed.emit(ENERGY_REWARD, finished)
+    # lưu ngay (không mất tiến độ nếu tắt game giữa hoạt cảnh)
+    _hammer.visible = false
+    # hoạt cảnh xây: vật liệu bay vào chất đống, giàn giáo dựng lên, búa gõ, bụi bốc, công trình hiện ra
+    _scene.focus = new_done - 1
+    _scene.build_t = 0.0
+    var tw2 := create_tween()
+    tw2.tween_property(_scene, "build_t", 0.62, BUILD_ANIM * 0.62)
+    tw2.tween_callback(func() -> void:
+        _scene.done = new_done
+        _scene.pop = 1.0)
+    tw2.tween_property(_scene, "build_t", 1.0, BUILD_ANIM * 0.38)
+    tw2.parallel().tween_property(_scene, "pop", 0.0, BUILD_ANIM * 0.38).set_trans(Tween.TRANS_SINE)
+    tw2.tween_callback(func() -> void:
+        _scene.build_t = -1.0
+        if finished:
+            get_tree().create_timer(0.8).timeout.connect(refresh)
+        else:
+            refresh()
+        task_completed.emit(ENERGY_REWARD, finished))
+    if _game != null and _game.has_method("_save_game"):
+        _game.call_deferred("_save_game")
 
 
 ## Có bản mới: hiện nút cam dưới tên khu (bấm -> main tự tải trong game).
@@ -529,8 +542,16 @@ func _bar(fill: Color) -> ProgressBar:
 
 # ================================================================== hình vẽ khu (tự vẽ, kiểu isometric)
 
+const BUILD_ANIM := 2.6
+
+
 class TownScene extends Control:
     signal view_changed
+    ## Hoạt cảnh xây (0..1), -1 = không chạy.
+    var build_t := -1.0:
+        set(v):
+            build_t = v
+            queue_redraw()
     var area := 0
     ## Phóng to / thu nhỏ + kéo xem (chụm 2 ngón, lăn chuột, kéo 1 ngón). Chỉ màn chính, không áp cho ảnh xem trước.
     var zoom := 1.0
@@ -720,6 +741,8 @@ class TownScene extends Control:
                 var ang := TAU * i / 10.0
                 var r := (1.0 - pop) * 3.2 + 0.6
                 draw_circle(p + Vector2(cos(ang), sin(ang) * 0.6) * r * _s, 0.22 * _s * pop + 2, Color(1, 0.95, 0.7, pop))
+        if build_t >= 0.0 and not preview:
+            _build_fx()
         if not preview:
             _clouds()
 
@@ -1089,3 +1112,95 @@ class TownScene extends Control:
                 draw_line(p, p + Vector2(0, 8), Color("#5a3a1a"), 2)
                 draw_circle(p + Vector2(0, 16), 8, [Color("#e8302a"), Color("#ffd23f")][k % 2] * _hl(4))
             _text(_iso(4.0, 3.45, 1.0), "ĐÌNH LÀNG", int(_s * 0.34) + 6, Color("#ffe27a"))
+
+    # ================================================================ hoạt cảnh xây dựng
+    const PIECES := 10
+
+    func _piece(pos: Vector2, kind: int, rot: float, sc: float) -> void:
+        var k := _s * 0.62 * sc
+        draw_set_transform(pos, rot, Vector2.ONE)
+        match kind % 3:
+            0:  # viên gạch đỏ
+                draw_rect(Rect2(-k, -k * 0.5, k * 2, k), Color("#d8553a"))
+                draw_rect(Rect2(-k, -k * 0.5, k * 2, k * 0.3), Color("#f07a5a"))
+                draw_rect(Rect2(-k, -k * 0.5, k * 2, k), Color("#7a2a1a"), false, 2)
+            1:  # tấm ván gỗ
+                draw_rect(Rect2(-k * 1.6, -k * 0.3, k * 3.2, k * 0.6), Color("#c98a4a"))
+                draw_line(Vector2(-k * 1.4, 0), Vector2(k * 1.4, 0), Color("#9a6a3a"), 2)
+                draw_rect(Rect2(-k * 1.6, -k * 0.3, k * 3.2, k * 0.6), Color("#6b4423"), false, 2)
+            _:  # ngói cam
+                draw_colored_polygon(PackedVector2Array([Vector2(-k, k * 0.4), Vector2(-k * 0.7, -k * 0.5), Vector2(k * 0.7, -k * 0.5), Vector2(k, k * 0.4)]), Color("#f0a030"))
+                draw_line(Vector2(-k * 0.7, -k * 0.5), Vector2(k * 0.7, -k * 0.5), Color("#ffd080"), 2)
+        draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+
+    func _dust(c: Vector2, r: float, a: float) -> void:
+        for i in 7:
+            var ang := TAU * i / 7.0
+            draw_circle(c + Vector2(cos(ang), sin(ang) * 0.5) * r * 0.6, r * 0.45, Color(0.96, 0.92, 0.84, a))
+        draw_circle(c, r * 0.55, Color(1, 0.97, 0.9, a))
+
+    func _build_fx() -> void:
+        var t := build_t
+        var target := _iso(3.5, 4.8, 0.3)
+        var start := Vector2(size.x * 0.5, size.y + 40)
+        # giàn giáo tre dựng quanh khu (0.08 -> 0.62), sau đó biến mất trong bụi
+        var sc_a := clampf((t - 0.08) / 0.15, 0.0, 1.0) * (1.0 - clampf((t - 0.6) / 0.08, 0.0, 1.0))
+        if sc_a > 0.0:
+            var hgt := 3.2 * sc_a
+            var col := Color(0.79, 0.62, 0.3, sc_a)
+            for g in [Vector2(0.6, 0.6), Vector2(6.4, 0.6), Vector2(6.4, 6.4), Vector2(0.6, 6.4)]:
+                var b := _iso(g.x, g.y)
+                draw_line(b, b + Vector2(0, -hgt * _s), col, maxf(3.0, _s * 0.12))
+            for z in [1.2, 2.4]:
+                if hgt > z:
+                    draw_polyline(PackedVector2Array([_iso(0.6, 6.4, z), _iso(6.4, 6.4, z), _iso(6.4, 0.6, z)]), col, maxf(2.0, _s * 0.08))
+        # vật liệu bay theo đường cong rồi chất đống (0 -> 0.6)
+        for i in PIECES:
+            var t0 := 0.04 * i
+            var fl := clampf((t - t0) / 0.16, 0.0, 1.0)
+            if t < t0 or t > 0.64:
+                continue
+            var land := target + Vector2(((i % 4) - 1.5) * 0.8 * _s, -int(i / 4.0) * 0.55 * _s)
+            var ctrl := (start + land) * 0.5 + Vector2((i % 2 * 2 - 1) * 60.0, -size.y * 0.45)
+            var pos := start.lerp(ctrl, fl).lerp(ctrl.lerp(land, fl), fl)
+            var rot := (1.0 - fl) * (6.0 + i) * (1 if i % 2 == 0 else -1)
+            var sc := 1.0 + (1.0 - fl) * 0.6
+            if fl >= 1.0:
+                # nảy nhẹ khi rơi xuống + bụi nhỏ
+                var since := t - t0 - 0.16
+                pos.y -= absf(sin(since * 40.0)) * 6.0 * maxf(0.0, 1.0 - since * 12.0)
+                if since < 0.06:
+                    _dust(land + Vector2(0, 0.2 * _s), _s * (0.4 + since * 8.0), 0.5 * (1.0 - since / 0.06))
+            _piece(pos, i, rot, sc)
+        # búa gõ 3 nhịp (0.42 -> 0.62) + sao vàng
+        if t > 0.42 and t < 0.64:
+            var ph := (t - 0.42) / 0.2 * 3.0
+            var swing := -0.9 + absf(sin(ph * PI)) * 1.2
+            var hp := target + Vector2(_s * 1.4, -_s * 2.0)
+            draw_set_transform(hp, swing, Vector2(1.6, 1.6))
+            draw_line(Vector2.ZERO, Vector2(-_s * 1.2, _s * 0.4), Color("#8a5a2a"), maxf(4.0, _s * 0.16))
+            draw_rect(Rect2(-_s * 1.5, _s * 0.1, _s * 0.6, _s * 0.5), Color("#9aa4b0"))
+            draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+            if fmod(ph, 1.0) > 0.75:
+                for k in 5:
+                    var ang := TAU * k / 5.0 + ph
+                    draw_circle(target + Vector2(cos(ang), sin(ang)) * _s * 0.9 + Vector2(0, -_s), 3.0 + _s * 0.06, Color("#ffe27a"))
+        # đám bụi lớn che lúc đổi hình (0.55 -> 0.85)
+        if t > 0.55 and t < 0.88:
+            var k2 := (t - 0.55) / 0.33
+            var a := sin(k2 * PI)
+            for i in 9:
+                var ang := TAU * i / 9.0
+                _dust(target + Vector2(cos(ang) * 2.2, sin(ang) * 1.1 - 0.8) * _s * (0.6 + k2), _s * (1.0 + k2 * 0.8), 0.85 * a)
+        # công trình mới hiện ra: vòng sáng lan + sao lấp lánh (0.62 -> 1)
+        if t > 0.62:
+            var k3 := (t - 0.62) / 0.38
+            draw_arc(target + Vector2(0, -_s), _s * (1.0 + k3 * 5.0), 0, TAU, 40, Color(1, 0.95, 0.6, 0.7 * (1.0 - k3)), maxf(3.0, _s * 0.2))
+            for i in 12:
+                var ang := TAU * i / 12.0 + k3 * 2.0
+                var sp := target + Vector2(cos(ang) * 3.0, sin(ang) * 1.6 - 1.2) * _s * (0.5 + k3)
+                var r := (3.0 + _s * 0.1) * (1.0 - k3)
+                if r < 0.8:
+                    continue
+                draw_colored_polygon(PackedVector2Array([sp + Vector2(0, -r * 2), sp + Vector2(r * 0.5, 0), sp + Vector2(0, r * 2), sp + Vector2(-r * 0.5, 0)]), Color(1, 0.95, 0.5, 1.0 - k3))
+                draw_colored_polygon(PackedVector2Array([sp + Vector2(-r * 2, 0), sp + Vector2(0, r * 0.5), sp + Vector2(r * 2, 0), sp + Vector2(0, -r * 0.5)]), Color(1, 0.95, 0.5, 1.0 - k3))

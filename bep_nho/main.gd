@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 17
+const CURRENT_VERSION_CODE := 18
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -63,6 +63,7 @@ var home_button: Button
 ## Thùng / ô kính che bàn (kiểu game gốc, acc2 21/12): 0 mở, 1 ô kính (thấy món, ghép món giống hệt vào để mở),
 ## 2 thùng thường (thành ô kính khi ô bên cạnh mở), >=3 thùng có số = mở khi bếp đạt cấp đó.
 var fog: Array[int] = []
+var intro: CanvasLayer
 ## Đống quà chờ (món từ phần thưởng lên cấp) + kho 12 ô (acc2 21/12, kiểu game gốc). Mỗi phần tử [kind, tier].
 var reward_stack: Array = []
 var storage: Array = []
@@ -73,7 +74,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.6.1"
+const VERSION_NAME := "0.6.2"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -89,6 +90,8 @@ var _tick_accum := 0.0
 func _ready() -> void:
     get_tree().set_auto_accept_quit(false)
     rng.randomize()
+    intro = preload("res://intro_loading.gd").new()   # màn mở đầu + loading (che mọi thứ, layer 100)
+    add_child(intro)
     gens = preload("res://generator_tile.gd").new()
     add_child(gens)
     gens.setup(COLUMNS, ROWS)
