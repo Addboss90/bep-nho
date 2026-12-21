@@ -1,7 +1,7 @@
 {
-    "version_code":  32,
-    "version_name":  "0.7.6",
+    "version_code":  33,
+    "version_name":  "0.7.7",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "6deb16516831b97fa0a66a85f840ecd7380b3d085a2a921300570174e6d8f2af",
-    "notes":  "Tiếng búa gõ rõ (bỏ máy khoan); chồng chỉ cho 4000 xu + 1000 năng lượng mỗi 2 giờ, hết thì kiệt sức chóng mặt."
+    "sha256":  "946c174217cd2cbecca28728e9891e234ce5e7f8d10be77a504abe157fd178c5",
+    "notes":  "Bàn tay hướng dẫn mới: to, đẹp, chỉ đúng mục tiêu, có động tác chạm/kéo; sửa mất chữ Nhiệm vụ ở nhà hàng."
 }

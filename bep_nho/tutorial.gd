@@ -32,7 +32,19 @@ var _step := -1
 var _root: Control
 var _bubble: PanelContainer
 var _text: Label
-var _finger: Label
+var _finger: TextureRect     # bàn tay vẽ (assets/tut_hand.svg), đầu ngón trỏ = điểm chạm
+var _ripple: Control         # vòng sóng toả ra ở chỗ chạm
+var _hand_t := 0.0           # đồng hồ hoạt cảnh tay
+## 22/12 chủ: tay to, đẹp, chỉ ĐÚNG mục tiêu. Đầu ngón trỏ trong ảnh 128x168 ở (52,6).
+const HAND_SIZE := Vector2(76, 100)
+const HAND_TIP := Vector2(52.0 / 128.0 * 76.0, 6.0 / 168.0 * 100.0)
+const HAND_TILT := -0.32      # nghiêng nhẹ cho tự nhiên (rad)
+const TAP_CYCLE := 1.3        # giây / 1 lần chạm
+const DRAG_CYCLE := 2.2       # giây / 1 lần kéo
+var _tip_pos := Vector2.ZERO
+var _press := 0.0             # 0 = nhấc, 1 = ấn xuống
+var _ring := -1.0             # tuổi vòng sóng (<0 = không vẽ)
+var _ring_at := Vector2.ZERO
 var _skip: Button
 var _next: Button
 
@@ -124,9 +136,18 @@ func _init() -> void:
     _next.add_theme_color_override("font_color", Color.WHITE)
     _next.pressed.connect(_on_next)
     brow.add_child(_next)
-    _finger = Label.new()
-    _finger.text = "👆"
-    _finger.add_theme_font_size_override("font_size", 40)
+    _ripple = Control.new()
+    _ripple.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _ripple.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _ripple.draw.connect(_draw_ripple)
+    _root.add_child(_ripple)
+    _finger = TextureRect.new()
+    _finger.texture = load("res://assets/tut_hand.svg")
+    _finger.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    _finger.stretch_mode = TextureRect.STRETCH_SCALE
+    _finger.size = HAND_SIZE
+    _finger.pivot_offset = HAND_TIP
+    _finger.rotation = HAND_TILT
     _finger.mouse_filter = Control.MOUSE_FILTER_IGNORE
     _root.add_child(_finger)
 
@@ -175,10 +196,12 @@ func _show_step() -> void:
     var tap: bool = bool(STEPS[_step].get("tap", false))
     _next.visible = tap
     _finger.visible = not tap
+    _hand_t = 0.0
     _root.visible = true
     _place.call_deferred()
 
 func _process(_d: float) -> void:
+    _hand_t += _d
     if _saying and _root.visible:
         _place_at(_say_target)
     elif is_active() and _root.visible:
@@ -205,27 +228,115 @@ func say(text: String, target: Control = null) -> void:
         _bob.kill()
     _place_at.call_deferred(target)
 
+func _ok(c: Variant) -> bool:
+    return c is Control and is_instance_valid(c) and (c as Control).is_inside_tree() and (c as Control).is_visible_in_tree()
+
+## Mục tiêu có thể là: Control (chạm vào giữa), hoặc Callable trả về Control / {"from": Control, "to": Control} (kéo).
 func _place_at(t: Variant) -> void:
     var vp := _root.get_viewport_rect().size
+    if t is Callable:
+        t = (t as Callable).call()
+    var from: Variant = null
+    var to: Variant = t
+    if t is Dictionary:
+        from = (t as Dictionary).get("from")
+        to = (t as Dictionary).get("to")
     var r := Rect2(vp / 2.0, Vector2.ZERO)
-    if t is Control and is_instance_valid(t) and t.is_inside_tree():
-        r = (t as Control).get_global_rect()
-    var finger_pos := Vector2(r.position.x + r.size.x * 0.5 - 16, r.end.y - 10)
-    if finger_pos.y > vp.y - 60:
-        finger_pos.y = r.position.y - 50
-    if _bob == null or not _bob.is_valid():
-        _finger.position = finger_pos
-        _bob = create_tween().set_loops()
-        _bob.tween_property(_finger, "position:y", finger_pos.y - 14, 0.4).set_trans(Tween.TRANS_SINE)
-        _bob.tween_property(_finger, "position:y", finger_pos.y, 0.4).set_trans(Tween.TRANS_SINE)
+    if _ok(to):
+        r = (to as Control).get_global_rect()
+    var dst := r.get_center()
+    if _ok(from):
+        var fr := (from as Control).get_global_rect()
+        r = r.merge(fr)
+        _animate_drag(fr.get_center(), dst)
     else:
-        _finger.position.x = finger_pos.x
+        _animate_tap(dst)
+    _ripple.queue_redraw()
     _bubble.reset_size()
     var bsize := _bubble.size
     if bsize.x > vp.x - 16:
         _bubble.size.x = vp.x - 16
         bsize = _bubble.size
     var by := r.position.y - bsize.y - 12
+    if _finger.visible and _dir(r.get_center()) < 0.0:
+        by -= HAND_SIZE.y * 0.75   # tay lật nằm phía trên nút -> đẩy bong bóng lên
     if by < 10:
-        by = minf(r.end.y + 56, vp.y - bsize.y - 10)
+        by = minf(r.end.y + HAND_SIZE.y + 10, vp.y - bsize.y - 10)
     _bubble.position = Vector2(clampf(r.position.x + r.size.x / 2 - bsize.x / 2, 8, vp.x - bsize.x - 8), by)
+
+## Chạm: tay lướt tới, ấn xuống đúng giữa mục tiêu (toả vòng sóng), nhấc lên, lặp lại.
+func _animate_tap(dst: Vector2) -> void:
+    var k := fmod(_hand_t, TAP_CYCLE) / TAP_CYCLE
+    var lift := 0.0
+    if k < 0.35:
+        lift = 1.0 - _ease(k / 0.35)          # bay tới
+        _press = 0.0
+    elif k < 0.5:
+        lift = 0.0                            # ấn
+        _press = (k - 0.35) / 0.15
+        if _ring < 0.0 or _ring > 0.6:
+            _ring = 0.0
+            _ring_at = dst
+    elif k < 0.62:
+        _press = 1.0 - (k - 0.5) / 0.12       # thả
+    else:
+        _press = 0.0
+        lift = _ease((k - 0.62) / 0.38) * 0.4
+    _set_hand(dst + Vector2(26, 34) * lift * _dir(dst))
+
+## Kéo: ấn ở món A, kéo sang B (món/khách), thả ra -> vòng sóng ở B.
+func _animate_drag(src: Vector2, dst: Vector2) -> void:
+    var k := fmod(_hand_t, DRAG_CYCLE) / DRAG_CYCLE
+    var p := src
+    if k < 0.15:
+        p = src + Vector2(24, 30) * (1.0 - _ease(k / 0.15)) * _dir(src)
+        _press = 0.0
+    elif k < 0.25:
+        _press = (k - 0.15) / 0.1
+    elif k < 0.7:
+        _press = 1.0
+        p = src.lerp(dst, _ease((k - 0.25) / 0.45))
+    elif k < 0.8:
+        p = dst
+        _press = 1.0 - (k - 0.7) / 0.1
+        if _ring < 0.0 or _ring > 0.6:
+            _ring = 0.0
+            _ring_at = dst
+    else:
+        p = dst
+        _press = 0.0
+        _finger.modulate.a = 1.0 - (k - 0.8) / 0.2
+        _set_hand(p, false)
+        return
+    _finger.modulate.a = 1.0
+    _set_hand(p, false)
+
+func _set_hand(tip: Vector2, reset_alpha: bool = true) -> void:
+    if reset_alpha:
+        _finger.modulate.a = 1.0
+    _tip_pos = tip
+    _finger.position = tip - HAND_TIP
+    # sát đáy màn hình: lật tay chỉ từ trên xuống cho khỏi lòi ra ngoài
+    _finger.rotation = HAND_TILT + (PI if _dir(tip) < 0.0 else 0.0)
+    _finger.scale = Vector2.ONE * (1.0 - 0.12 * _press)
+    if _ring >= 0.0:
+        _ring += get_process_delta_time()
+        if _ring > 0.7:
+            _ring = -1.0
+
+func _dir(at: Vector2) -> float:
+    return -1.0 if at.y + HAND_SIZE.y * 0.85 > _root.get_viewport_rect().size.y else 1.0
+
+func _ease(x: float) -> float:
+    var v := clampf(x, 0.0, 1.0)
+    return v * v * (3.0 - 2.0 * v)
+
+func _draw_ripple() -> void:
+    if not _finger.visible:
+        return
+    if _press > 0.05:
+        _ripple.draw_circle(_tip_pos, 10.0 + 6.0 * _press, Color(1, 1, 1, 0.45 * _press))
+    if _ring >= 0.0:
+        var a := _ring / 0.7
+        _ripple.draw_arc(_ring_at, 14.0 + 40.0 * a, 0, TAU, 40, Color(1.0, 0.85, 0.3, 1.0 - a), 5.0 * (1.0 - a) + 1.0, true)
+        _ripple.draw_arc(_ring_at, 8.0 + 22.0 * a, 0, TAU, 32, Color(1, 1, 1, 0.8 * (1.0 - a)), 3.0, true)

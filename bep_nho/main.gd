@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 32
+const CURRENT_VERSION_CODE := 33
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -78,7 +78,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.7.6"
+const VERSION_NAME := "0.7.7"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -166,7 +166,24 @@ func _ready() -> void:
 
 func _tut_targets() -> Dictionary:
     return {"cook": town.cook_button, "spawn": cells[gens.generator_cells()[0]] if not gens.generator_cells().is_empty() else cells[0],
-            "merge": board_grid, "deliver": orders, "home": home_button, "build": town.task_button}
+            "merge": _tut_merge_target, "deliver": _tut_deliver_target, "home": home_button, "build": town.task_button}
+
+## Hướng dẫn: tay kéo đúng 2 món giống nhau đang có trên bàn (không có thì chỉ vào máy để tạo thêm).
+func _tut_merge_target() -> Variant:
+    var pair: Array = hint.find_pair()
+    if pair.size() == 2:
+        return {"from": cells[pair[0]], "to": cells[pair[1]]}
+    var g: Array = gens.generator_cells()
+    return cells[g[0]] if not g.is_empty() else board_grid
+
+## Hướng dẫn: tay kéo món khách cần vào đúng thẻ khách đó (chưa có món thì chỉ vào thẻ khách).
+func _tut_deliver_target() -> Variant:
+    var cards: Array = orders.get("_cards")
+    for i in 3:
+        var c: int = orders.find_match(i)
+        if c >= 0 and not gens.is_generator(c) and i < cards.size():
+            return {"from": cells[c], "to": cards[i]}
+    return cards[0] if not cards.is_empty() else orders
 
 func replay_tutorial() -> void:
     DirAccess.remove_absolute(ProjectSettings.globalize_path(tut.DONE_PATH))

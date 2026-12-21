@@ -214,13 +214,13 @@ func refresh() -> void:
     else:
         _area_lbl.text = "Bếp cấp %d · Khu %d/%d · %s" % [int(_game.get("kitchen_level")) if _game != null else 1, area + 1, AREAS.size(), AREAS[area]["name"]]
         _area_lbl.text += "\nXây xong: " + bonus_line(area)
-    var bs := bonus_summary()
-    if bs != "":
-        _area_lbl.text += "\n🏆 Đang có: " + bs
         _task_lbl.text = "Nhiệm vụ %d/5" % done
         _task_bar.value = done
         _hammer.visible = true
         _hammer.text = "🔨 %d%%" % int(done * 20)
+    var bs := bonus_summary()
+    if bs != "":
+        _area_lbl.text += "\n🏆 Đang có: " + bs
     _place_hammer.call_deferred()
 
 
