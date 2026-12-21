@@ -197,21 +197,33 @@ func _redraw(i: int) -> void:
     box.add_theme_constant_override("separation", 2)
     box.mouse_filter = Control.MOUSE_FILTER_IGNORE
     card.add_child(box)
-    # mặt khách: hình tròn màu + chữ cái đầu (không dùng emoji vì font Android có thể thiếu)
-    var face := Label.new()
-    face.text = String(who[0]).substr(String(who[0]).rfind(" ") + 1, 1)
-    face.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    face.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    face.custom_minimum_size = Vector2(26, 26)
-    face.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-    face.add_theme_font_size_override("font_size", 13)
-    face.add_theme_color_override("font_color", Color("#1b2430"))
-    var fs := StyleBoxFlat.new()
-    fs.bg_color = who[1]
-    fs.set_corner_radius_all(13)
-    face.add_theme_stylebox_override("normal", fs)
-    face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    box.add_child(face)
+    # mặt khách: ảnh đại diện tự vẽ phong cách người Việt (assets/customers/<số>.svg, acc2 21/12);
+    # thiếu ảnh thì quay về hình tròn màu + chữ cái đầu.
+    var av_path := "res://assets/customers/%d.svg" % int(o["who"])
+    if ResourceLoader.exists(av_path):
+        var av := TextureRect.new()
+        av.texture = load(av_path)
+        av.custom_minimum_size = Vector2(40, 40)
+        av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+        av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        box.add_child(av)
+    else:
+        var face := Label.new()
+        face.text = String(who[0]).substr(String(who[0]).rfind(" ") + 1, 1)
+        face.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        face.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        face.custom_minimum_size = Vector2(26, 26)
+        face.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+        face.add_theme_font_size_override("font_size", 13)
+        face.add_theme_color_override("font_color", Color("#1b2430"))
+        var fs := StyleBoxFlat.new()
+        fs.bg_color = who[1]
+        fs.set_corner_radius_all(13)
+        face.add_theme_stylebox_override("normal", fs)
+        face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        box.add_child(face)
     var nm := Label.new()
     nm.text = who[0]
     nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

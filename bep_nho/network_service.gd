@@ -23,6 +23,7 @@ var _queued_client_id := ""
 var _current_version_code := 1
 var _tls_options: TLSOptions
 var _tls_ready := false
+var latest_sha256 := ""
 
 func _ready() -> void:
     var certificate := X509Certificate.new()
@@ -47,6 +48,9 @@ func _ready() -> void:
         _state_http.set_tls_options(_tls_options)
     _state_http.request_completed.connect(_on_state_completed)
     add_child(_state_http)
+
+func tls_options() -> TLSOptions:
+    return _tls_options
 
 func _emit_missing_certificate() -> void:
     update_failed.emit("Thiếu chứng chỉ máy chủ")
@@ -74,6 +78,7 @@ func _on_update_completed(result: int, response_code: int, _headers: PackedStrin
     if version_code <= 0 or version_name.is_empty() or not apk_url.begins_with(SERVER_URL + "/"):
         update_failed.emit("Manifest thiếu phiên bản hoặc đường dẫn APK không hợp lệ.")
         return
+    latest_sha256 = str(parsed.get("sha256", ""))
     if version_code > _current_version_code:
         update_available.emit(version_code, version_name, apk_url, str(parsed.get("notes", "")))
     else:

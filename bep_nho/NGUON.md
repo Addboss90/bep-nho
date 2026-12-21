@@ -7,3 +7,5 @@ Mã gameplay, biểu tượng và giao diện trong prototype do dự án tự d
 
 ## Màn hình chờ (acc3, 21/12)
 - assets/splash.png (1080x1920): tự dựng bằng tools/make_splash.gd từ icon.svg của dự án + phông mặc định có sẵn trong Godot (giấy phép OFL). Không dùng hình/chữ của game khác.
+
+- assets/customers/0-5.svg: ảnh đại diện 6 khách hàng (phong cách người Việt, Bà Ba đội nón lá) — Claude acc2 tự vẽ bằng code (tools/make_customer_svgs.py), 21/12/2026.

@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 10
+const CURRENT_VERSION_CODE := 11
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -56,6 +56,8 @@ var energy_pop: CanvasLayer
 var board_grid: GridContainer
 var client_id := ""
 var update_apk_url := ""
+var update_version_name := ""
+var updater: CanvasLayer
 var local_state_dirty := false
 var _save_revision := 0
 var _shop_applied_grants: Array[String] = []
@@ -77,6 +79,8 @@ func _ready() -> void:
     add_child(sfx)
     music = preload("res://music.gd").new()
     add_child(music)
+    updater = preload("res://updater.gd").new()
+    add_child(updater)
     music_button.text = "🎵" if music.enabled else "🔇"
     music_button.pressed.connect(_on_music_button_pressed)
     hint = preload("res://hint_fx.gd").new()
@@ -148,10 +152,9 @@ func _load_or_create_client_id() -> String:
 
 func _on_update_button_pressed() -> void:
     if not update_apk_url.is_empty():
-        var err := OS.shell_open(update_apk_url)
-        status_label.text = "Mở trang tải APK. Android sẽ hỏi xác nhận cài đặt."
-        if err != OK:
-            status_label.text = "Không mở được trang tải APK."
+        # Tự tải trong game + mở trình cài đặt Android (updater.gd), không qua trình duyệt.
+        updater.start(update_apk_url, network_service.latest_sha256, network_service.tls_options(), update_version_name)
+        status_label.text = "Đang tải bản mới trong game..."
         return
     update_button.disabled = true
     update_button.text = "ĐANG KIỂM TRA..."
@@ -159,6 +162,7 @@ func _on_update_button_pressed() -> void:
 
 func _on_update_available(version_code: int, version_name: String, apk_url: String, notes: String) -> void:
     update_apk_url = apk_url
+    update_version_name = version_name
     update_button.text = "CẬP NHẬT " + version_name
     update_button.disabled = false
     status_label.text = "Có bản mới %s (mã %d). %s" % [version_name, version_code, notes]

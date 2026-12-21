@@ -1,7 +1,7 @@
 {
-  "version_code": 10,
-  "version_name": "0.5.4",
-  "apk_url": "https://116.118.3.75:8301/bep_nho_debug.apk",
-  "sha256": "595ebb9c0545ea59cb8ccd2bbd1015ff7fcb825b5aeec9cc81b32d51b84d9690",
-  "notes": "Thêm 4 bài nhạc nền thư giãn tự soạn (suối, mưa, đồng cỏ, đêm bên hồ) luân phiên 3 phút/bài, nút bật/tắt nhạc; bật rung khi chơi."
+    "version_code":  11,
+    "version_name":  "0.5.5",
+    "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
+    "sha256":  "e3ff9293f3a466035a96b4c44905332f80bd6a89e96bc1dfcedc0f1dac6b41b5",
+    "notes":  "Cập nhật ngay trong game (tự tải, có thanh tiến trình, rồi mở màn hình cài đặt). Khách hàng có ảnh đại diện mới phong cách Việt."
 }
