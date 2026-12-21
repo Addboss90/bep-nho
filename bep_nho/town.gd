@@ -93,6 +93,7 @@ var _dlg_bar_lbl: Label
 var _dlg_btn: Button
 var _dlg_msg: Label
 var _root: Control
+var pets: Control   # thú cưng đồng hành (pets.gd)
 
 
 func _init() -> void:
@@ -106,7 +107,10 @@ func setup(game: Node) -> void:
 
 
 func get_state() -> Dictionary:
-    return {"area": area, "done": done}
+    var s := {"area": area, "done": done}
+    if pets != null:
+        s["pet"] = pets.get_state()
+    return s
 
 
 func set_state(s: Variant) -> void:
@@ -116,6 +120,8 @@ func set_state(s: Variant) -> void:
         if area >= AREAS.size():
             area = AREAS.size()
             done = 0
+        if pets != null and (s as Dictionary).has("pet"):
+            pets.set_state((s as Dictionary)["pet"])
     refresh()
 
 
@@ -176,6 +182,11 @@ func _build() -> void:
     _scene.view_changed.connect(_place_hammer)
     _scene.locked_tapped.connect(_toast)
     _root.add_child(_scene)
+    pets = preload("res://pets.gd").new()
+    pets.set("scene", _scene)
+    pets.set("game", _game)
+    pets.message.connect(func(t: String) -> void: _toast(t, ""))
+    _root.add_child(pets)
 
     # thanh trên: năng lượng · xu · Chồng
     var top := HBoxContainer.new()
@@ -220,6 +231,13 @@ func _build() -> void:
     _wheel_b.size = Vector2(96, 78)
     _wheel_b.pressed.connect(func() -> void: wheel_pressed.emit())
     _root.add_child(_wheel_b)
+    var pet_b := _btn("🐾 Thú cưng", Color("#ffd0e0"), Color("#7a2a4a"))
+    pet_b.add_theme_font_size_override("font_size", 13)
+    pet_b.position = Vector2(10, 198)
+    pet_b.size = Vector2(96, 52)
+    pet_b.custom_minimum_size = Vector2(96, 52)
+    pet_b.pressed.connect(func() -> void: pets.open_panel())
+    _root.add_child(pet_b)
     var gear := _btn("⚙", Color("#2fb3c0"), Color.WHITE)
     gear.add_theme_font_size_override("font_size", 30)
     gear.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -440,7 +458,7 @@ func _do_build() -> void:
 
 ## Có bản mới: hiện nút cam dưới tên khu (bấm -> main tự tải trong game).
 ## Thông báo nổi ngắn giữa màn (vd "Khu đang quy hoạch" khi chạm/xây vào đất khóa).
-func _toast(msg: String) -> void:
+func _toast(msg: String, icon: String = "🔒 ") -> void:
     if _root == null:
         return
     var old := _root.get_node_or_null("Toast")
@@ -448,7 +466,10 @@ func _toast(msg: String) -> void:
         old.queue_free()
     var l := Label.new()
     l.name = "Toast"
-    l.text = "🔒 " + msg
+    l.text = icon + msg
+    l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    l.custom_minimum_size.x = minf(_root.size.x - 40.0, 380.0) if msg.length() > 22 else 0.0
     l.add_theme_font_size_override("font_size", 17)
     l.add_theme_color_override("font_color", Color("#7a4b22"))
     var sb := StyleBoxFlat.new()
