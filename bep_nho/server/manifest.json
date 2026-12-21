@@ -1,7 +1,7 @@
 {
-    "version_code":  33,
-    "version_name":  "0.7.7",
+    "version_code":  34,
+    "version_name":  "0.7.8",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "946c174217cd2cbecca28728e9891e234ce5e7f8d10be77a504abe157fd178c5",
-    "notes":  "Bàn tay hướng dẫn mới: to, đẹp, chỉ đúng mục tiêu, có động tác chạm/kéo; sửa mất chữ Nhiệm vụ ở nhà hàng."
+    "sha256":  "25d58818774c638b596d9477aca0245feacb972a8e3685274ca723e784e3df22",
+    "notes":  "Nhi Anh nhắc mẹ đi ngủ sớm hơn: chơi 5 phút hoặc 2 phút không chạm; Nhắc lại sau = 3 phút."
 }

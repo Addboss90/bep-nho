@@ -7,9 +7,9 @@ extends CanvasLayer
 
 ## ===== CẤU HÌNH (đổi ở đây; muốn thử nhanh thì đặt idle_minutes = 0.1 tức 6 giây) =====
 const REST_REMINDER_CONFIG := {
-    "idle_minutes": 5.0,
-    "play_minutes": 60.0,
-    "snooze_minutes": 10.0,   # nút "Nhắc lại sau"
+    "idle_minutes": 2.0,   # 22/12 chủ: nhắc sau vài phút
+    "play_minutes": 5.0,
+    "snooze_minutes": 3.0,   # nút "Nhắc lại sau"
     "enabled": true,
 }
 const LINE := "Mẹ buồn ngủ chưa ? Mẹ đi ngủ nha, ngủ sớm đẹp da"
