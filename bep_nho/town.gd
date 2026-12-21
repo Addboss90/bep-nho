@@ -41,6 +41,30 @@ const AREAS := [
         {"name": "Căng mái che", "cost": 260},
         {"name": "Gánh hàng rong", "cost": 290},
         {"name": "Xây cổng chợ", "cost": 320}]},
+    {"name": "Ruộng lúa đầu làng", "tasks": [
+        {"name": "Đắp bờ ruộng", "cost": 340},
+        {"name": "Cấy lúa", "cost": 380},
+        {"name": "Dựng chòi canh", "cost": 420},
+        {"name": "Cắm bù nhìn", "cost": 460},
+        {"name": "Thả đàn vịt", "cost": 500}]},
+    {"name": "Trường làng", "tasks": [
+        {"name": "Dọn sân trường", "cost": 520},
+        {"name": "Xây lớp học", "cost": 570},
+        {"name": "Lợp mái tôn đỏ", "cost": 620},
+        {"name": "Dựng cột cờ", "cost": 670},
+        {"name": "Trồng cây phượng", "cost": 720}]},
+    {"name": "Bãi biển", "tasks": [
+        {"name": "Nhặt rác bãi cát", "cost": 740},
+        {"name": "Cắm dù che nắng", "cost": 800},
+        {"name": "Dựng chòi cứu hộ", "cost": 860},
+        {"name": "Đậu thuyền thúng", "cost": 920},
+        {"name": "Mở quán hải sản", "cost": 980}]},
+    {"name": "Đình làng", "tasks": [
+        {"name": "Phát quang sân đình", "cost": 1000},
+        {"name": "Lát gạch sân", "cost": 1080},
+        {"name": "Dựng mái đình cong", "cost": 1160},
+        {"name": "Trồng cây đa", "cost": 1240},
+        {"name": "Treo đèn lồng hội làng", "cost": 1320}]},
 ]
 
 var area := 0
@@ -127,7 +151,7 @@ func refresh() -> void:
     _scene.done = 5 if all_done() else done
     _scene.queue_redraw()
     if all_done():
-        _area_lbl.text = "Đã xây xong cả 4 khu! Chờ khu mới nhé mẹ"
+        _area_lbl.text = "Đã xây xong cả %d khu! Chờ khu mới nhé mẹ" % AREAS.size()
         _task_lbl.text = "Xong hết"
         _task_bar.value = 5
         _hammer.visible = false
@@ -149,6 +173,7 @@ func _build() -> void:
     _scene = TownScene.new()
     _scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _scene.mouse_filter = Control.MOUSE_FILTER_STOP
+    _scene.view_changed.connect(_place_hammer)
     _root.add_child(_scene)
 
     # thanh trên: năng lượng · xu · Chồng
@@ -439,6 +464,9 @@ func _place_hammer() -> void:
         return
     var p: Vector2 = _scene.hammer_point()
     _hammer.position = p - Vector2(_hammer.size.x / 2.0, _hammer.size.y)
+    # búa trôi ra ngoài màn (đang phóng to) thì ẩn
+    var vp := _scene.size
+    _hammer.modulate.a = 1.0 if Rect2(Vector2(-20, 60), vp + Vector2(40, -60)).has_point(p) else 0.0
 
 
 func _pill(c: Color) -> Label:
@@ -502,7 +530,15 @@ func _bar(fill: Color) -> ProgressBar:
 # ================================================================== hình vẽ khu (tự vẽ, kiểu isometric)
 
 class TownScene extends Control:
+    signal view_changed
     var area := 0
+    ## Phóng to / thu nhỏ + kéo xem (chụm 2 ngón, lăn chuột, kéo 1 ngón). Chỉ màn chính, không áp cho ảnh xem trước.
+    var zoom := 1.0
+    var pan := Vector2.ZERO
+    const ZOOM_MIN := 0.7
+    const ZOOM_MAX := 2.6
+    var _touches := {}
+    var _pinch_d := 0.0
     var done := 0
     var focus := -1
     var pop := 0.0:
@@ -528,8 +564,63 @@ class TownScene extends Control:
             _s = minf(w / 17.0, h / 9.5)
             _o = Vector2(w * 0.5, h * 0.6 - _s * 4.0)
         else:
-            _s = minf(w / 12.5, h / 20.0)
-            _o = Vector2(w * 0.5, h * 0.50 - _s * 4.0)
+            _s = minf(w / 12.5, h / 20.0) * zoom
+            _o = Vector2(w * 0.5, h * 0.50 - _s * 4.0) + pan
+
+    func _zoom_at(factor: float, at: Vector2) -> void:
+        var nz := clampf(zoom * factor, ZOOM_MIN, ZOOM_MAX)
+        if is_equal_approx(nz, zoom):
+            return
+        # giữ điểm dưới ngón tay đứng yên khi phóng
+        _layout()
+        var before := (at - _o) / _s
+        zoom = nz
+        _layout()
+        pan += at - (_o + before * _s)
+        _clamp_pan()
+
+    func _clamp_pan() -> void:
+        var lim := size * 0.5 * maxf(zoom, 1.0)
+        pan = pan.clamp(-lim, lim)
+        queue_redraw()
+        view_changed.emit()
+
+    func _gui_input(e: InputEvent) -> void:
+        if preview:
+            return
+        if e is InputEventMouseButton:
+            var mb := e as InputEventMouseButton
+            if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+                _zoom_at(1.12, mb.position)
+            elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+                _zoom_at(1.0 / 1.12, mb.position)
+        elif e is InputEventMagnifyGesture:
+            var mg := e as InputEventMagnifyGesture
+            _zoom_at(mg.factor, mg.position)
+        elif e is InputEventScreenTouch:
+            var st := e as InputEventScreenTouch
+            if st.pressed:
+                _touches[st.index] = st.position
+            else:
+                _touches.erase(st.index)
+            _pinch_d = 0.0
+        elif e is InputEventScreenDrag:
+            var sd := e as InputEventScreenDrag
+            _touches[sd.index] = sd.position
+            if _touches.size() >= 2:
+                var ps: Array = _touches.values()
+                var a: Vector2 = ps[0]
+                var b: Vector2 = ps[1]
+                var d := a.distance_to(b)
+                if _pinch_d > 0.0 and d > 0.0:
+                    _zoom_at(d / _pinch_d, (a + b) * 0.5)
+                _pinch_d = d
+            else:
+                pan += sd.relative
+                _clamp_pan()
+        elif e is InputEventMouseMotion and (e as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT and not DisplayServer.is_touchscreen_available():
+            pan += (e as InputEventMouseMotion).relative
+            _clamp_pan()
 
     func _iso(gx: float, gy: float, gz: float = 0.0) -> Vector2:
         return _o + Vector2((gx - gy) * _s, (gx + gy) * _s * 0.5 - gz * _s)
@@ -618,7 +709,11 @@ class TownScene extends Control:
             0: _area_quan()
             1: _area_vuon()
             2: _area_ben()
-            _: _area_cho()
+            3: _area_cho()
+            4: _area_ruong()
+            5: _area_truong()
+            6: _area_bien()
+            _: _area_dinh()
         if pop > 0.0:
             var p := _iso(3.5, 3.5, 1.5)
             for i in 10:
@@ -840,3 +935,157 @@ class TownScene extends Control:
             draw_line(b, b + Vector2(0, -2.4 * _s), Color("#8a3a2a") * _hl(4), 8)
             draw_colored_polygon(PackedVector2Array([a + Vector2(-8, -2.4 * _s), b + Vector2(8, -2.4 * _s), b + Vector2(8, -2.0 * _s), a + Vector2(-8, -2.0 * _s)]), Color("#b8301e"))
             _text((a + b) / 2.0 + Vector2(0, -2.2 * _s), "CHỢ QUÊ", int(_s * 0.4) + 8, Color("#ffe27a"))
+
+    # ---- Khu 5: ruộng lúa
+    func _area_ruong() -> void:
+        if done < 1:
+            _weeds([Vector2(1, 1), Vector2(3, 2.5), Vector2(6, 1.5), Vector2(2, 6), Vector2(5.5, 6.5)])
+            _rubble([Vector2(4, 4.5)])
+            return
+        for i in 4:
+            for j in 4:
+                var col := Color("#7fb8c8") if done < 2 else (Color("#8fd14a") if (i + j) % 2 == 0 else Color("#7cc23e"))
+                _tile(i * 2 + 0.15, j * 2 + 0.15, 1.7, 1.7, col)
+                if done >= 2:
+                    for k in 9:
+                        var pp := _iso(i * 2 + 0.4 + (k % 3) * 0.5, j * 2 + 0.4 + int(k / 3.0) * 0.5)
+                        draw_line(pp, pp + Vector2(-2, -0.45 * _s), Color("#3f8f2a") * _hl(1), 2)
+                        draw_line(pp, pp + Vector2(2, -0.45 * _s), Color("#4fa83a") * _hl(1), 2)
+        if done >= 3:
+            for pp in [Vector2(6.3, 0.4), Vector2(7.5, 0.4), Vector2(6.3, 1.6), Vector2(7.5, 1.6)]:
+                var b := _iso(pp.x, pp.y)
+                draw_line(b, b + Vector2(0, -1.6 * _s), Color("#7a5230"), 3)
+            _box(6.2, 0.3, 1.4, 1.4, 0.15, Color("#c9a05a"), Color("#9a6a3a"), Color("#b07a40"), 1.6)
+            var r := _iso(6.9, 1.0, 1.75)
+            draw_colored_polygon(PackedVector2Array([r + Vector2(0, -1.0 * _s), r + Vector2(-1.1 * _s, 0.1 * _s), r + Vector2(1.1 * _s, 0.1 * _s)]), Color("#d9b85a") * _hl(2))
+        if done >= 4:
+            var b := _iso(3.0, 3.0)
+            draw_line(b, b + Vector2(0, -1.8 * _s), Color("#6b4423"), 4)
+            draw_line(b + Vector2(-0.8 * _s, -1.3 * _s), b + Vector2(0.8 * _s, -1.3 * _s), Color("#6b4423"), 4)
+            draw_rect(Rect2(b + Vector2(-0.35 * _s, -1.4 * _s), Vector2(0.7 * _s, 0.7 * _s)), Color("#3a7ab8") * _hl(3))
+            draw_circle(b + Vector2(0, -1.85 * _s), 0.3 * _s, Color("#f6cfa8"))
+            draw_colored_polygon(PackedVector2Array([b + Vector2(0, -2.5 * _s), b + Vector2(-0.65 * _s, -1.95 * _s), b + Vector2(0.65 * _s, -1.95 * _s)]), Color("#e9d49a"))
+        if done >= 5:
+            for k in 5:
+                var dp := _iso(1.0 + k * 0.6, 6.6 + (k % 2) * 0.3)
+                draw_circle(dp, 0.22 * _s, Color("#ffffff") * _hl(4))
+                draw_circle(dp + Vector2(0.18 * _s, -0.18 * _s), 0.12 * _s, Color("#ffffff"))
+                draw_circle(dp + Vector2(0.3 * _s, -0.16 * _s), 0.05 * _s, Color("#f5a524"))
+        _tree(-0.4, 3.8, 1.1)
+
+    # ---- Khu 6: trường làng
+    func _area_truong() -> void:
+        if done < 1:
+            _rubble([Vector2(1.5, 5.5), Vector2(4.5, 6.5), Vector2(6.5, 4.5)])
+            _weeds([Vector2(1, 1), Vector2(6, 1.5), Vector2(3, 7)])
+        else:
+            _tile(0, 4.4, 8, 3.6, Color("#e0d2b0"))
+        if done >= 2:
+            _box(0.6, 0.6, 6.8, 2.6, 2.0, Color("#fff3c4"), Color("#f2d27a") * _hl(1), Color("#f8df94") * _hl(1))
+            for k in 5:
+                var wx := 1.0 + k * 1.3
+                _quad(_iso(wx, 3.2, 0.7), _iso(wx + 0.8, 3.2, 0.7), _iso(wx + 0.8, 3.2, 1.5), _iso(wx, 3.2, 1.5), Color("#8fd0ef"))
+            _quad(_iso(3.7, 3.2, 0), _iso(4.4, 3.2, 0), _iso(4.4, 3.2, 1.3), _iso(3.7, 3.2, 1.3), Color("#2f6fc0"))
+        if done >= 3:
+            draw_colored_polygon(PackedVector2Array([_iso(0.3, 3.5, 2.0), _iso(7.7, 3.5, 2.0), _iso(7.7, 1.9, 3.0), _iso(0.3, 1.9, 3.0)]), Color("#d8402e") * _hl(2))
+            draw_colored_polygon(PackedVector2Array([_iso(7.7, 0.3, 2.0), _iso(7.7, 3.5, 2.0), _iso(7.7, 1.9, 3.0)]), Color("#b8301e") * _hl(2))
+            _text(_iso(4.0, 3.25, 1.75), "TRƯỜNG LÀNG", int(_s * 0.32) + 6, Color("#2f4a8a"))
+        if done >= 4:
+            var b := _iso(4.0, 6.2)
+            draw_line(b, b + Vector2(0, -3.2 * _s), Color("#d0d0d0") * _hl(3), 4)
+            draw_rect(Rect2(b + Vector2(2, -3.2 * _s), Vector2(1.1 * _s, 0.7 * _s)), Color("#e8302a"))
+            _text(b + Vector2(0.55 * _s + 2, -2.85 * _s), "★", int(_s * 0.45), Color("#ffd23f"))
+        if done >= 5:
+            for tp in [Vector2(1.2, 6.8), Vector2(6.8, 6.8)]:
+                var bb := _iso(tp.x, tp.y)
+                draw_line(bb, bb + Vector2(0, -1.0 * _s), Color("#6b4423"), maxf(4.0, 0.2 * _s))
+                for k in 6:
+                    var ang := TAU * k / 6.0
+                    draw_circle(bb + Vector2(cos(ang) * 0.6 * _s, -1.4 * _s + sin(ang) * 0.3 * _s), 0.45 * _s, Color("#e8402e") * _hl(4))
+                draw_circle(bb + Vector2(0, -1.45 * _s), 0.4 * _s, Color("#ff6a4a"))
+
+    # ---- Khu 7: bãi biển
+    func _area_bien() -> void:
+        _tile(-0.4, -0.4, 8.8, 8.8, Color("#f5dc9a"))
+        draw_colored_polygon(PackedVector2Array([_iso(5.0, -0.4), _iso(8.4, -0.4), _iso(8.4, 8.4), _iso(5.0, 8.4)]), Color("#3fb0e8"))
+        draw_line(_iso(5.0, -0.4), _iso(5.0, 8.4), Color(1, 1, 1, 0.8), 3)
+        for k in 7:
+            draw_arc(_iso(6.3 + (k % 2) * 0.8, 0.5 + k * 1.2), 0.3 * _s, PI * 1.1, PI * 1.9, 8, Color(1, 1, 1, 0.6), 2)
+        if done < 1:
+            _rubble([Vector2(1, 2), Vector2(3, 4), Vector2(2, 7), Vector2(4, 1)])
+            return
+        for i in 6:
+            var sp := _iso(0.6 + (i % 3) * 1.5, 1.5 + int(i / 3.0) * 4.0)
+            draw_circle(sp, 3, Color("#ffd8d0"))
+        if done >= 2:
+            var cols := [Color("#e84a4a"), Color("#3aa0e8"), Color("#f5b82e")]
+            for i in 3:
+                var b := _iso(1.2 + i * 1.3, 1.6 + i * 2.2)
+                draw_line(b, b + Vector2(0, -1.4 * _s), Color("#7a5230"), 3)
+                draw_colored_polygon(PackedVector2Array([b + Vector2(-1.0 * _s, -1.2 * _s), b + Vector2(0, -1.8 * _s), b + Vector2(1.0 * _s, -1.2 * _s)]), (cols[i] as Color) * _hl(1))
+                _tile(1.0 + i * 1.3, 1.9 + i * 2.2, 0.9, 0.4, Color("#ffffff"))
+        if done >= 3:
+            for pp in [Vector2(3.6, 0.3), Vector2(4.6, 0.3), Vector2(3.6, 1.3), Vector2(4.6, 1.3)]:
+                var b := _iso(pp.x, pp.y)
+                draw_line(b, b + Vector2(0, -1.8 * _s), Color("#ffffff"), 3)
+            _box(3.5, 0.2, 1.3, 1.3, 0.8, Color("#e8302a") * _hl(2), Color("#c02020"), Color("#d82a2a"), 1.8)
+        if done >= 4:
+            for k in 2:
+                var c := _iso(6.3 + k * 0.9, 3.5 + k * 2.4)
+                draw_set_transform(c, 0, Vector2(1, 0.5))
+                draw_circle(Vector2.ZERO, 0.65 * _s, Color("#6b4a2a") * _hl(3))
+                draw_circle(Vector2.ZERO, 0.48 * _s, Color("#9a7040"))
+                draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+        if done >= 5:
+            _box(0.6, 5.6, 2.6, 1.8, 1.3, Color("#f5f0e0"), Color("#3aa0e8") * _hl(4), Color("#5ab8f0") * _hl(4))
+            _tile(0.4, 5.4, 3.0, 2.2, Color("#2f6fc0"), 1.3)
+            _text(_iso(1.9, 7.4, 0.9), "HẢI SẢN", int(_s * 0.3) + 6, Color("#ffffff"))
+        for tp in [Vector2(0.2, 0.2), Vector2(0.2, 4.0)]:
+            var b := _iso(tp.x, tp.y)
+            draw_line(b, b + Vector2(0.3 * _s, -2.2 * _s), Color("#9a6a3a"), 6)
+            var t := b + Vector2(0.3 * _s, -2.2 * _s)
+            for k in 5:
+                var ang := -PI * 0.1 - PI * 0.8 * k / 4.0
+                draw_line(t, t + Vector2(cos(ang), sin(ang) * 0.5 + 0.35) * _s, Color("#3f9a3a"), 5)
+
+    # ---- Khu 8: đình làng
+    func _area_dinh() -> void:
+        if done < 1:
+            _weeds([Vector2(1, 1), Vector2(2.5, 3), Vector2(5, 2), Vector2(6, 5), Vector2(3, 6), Vector2(1.5, 7), Vector2(6.5, 7)])
+            _rubble([Vector2(4, 4), Vector2(2, 5)])
+        if done >= 2:
+            for i in 8:
+                for j in 4:
+                    _tile(i, 4 + j, 1, 1, Color("#c8644a") if (i + j) % 2 == 0 else Color("#b85a40"))
+        if done >= 1:
+            _box(1.2, 0.8, 5.6, 2.6, 1.6, Color("#e8d8b0"), Color("#a83a22"), Color("#c04a2a"))
+            for k in 4:
+                var b := _iso(1.6 + k * 1.5, 3.4)
+                draw_line(b, b + Vector2(0, -1.6 * _s), Color("#7a2a1a"), 4)
+        if done >= 3:
+            var l := _iso(0.6, 3.9, 1.6)
+            var r := _iso(7.4, 3.9, 1.6)
+            var tl := _iso(1.6, 2.1, 3.2)
+            var tr := _iso(6.4, 2.1, 3.2)
+            draw_colored_polygon(PackedVector2Array([l + Vector2(-0.4 * _s, -0.6 * _s), r + Vector2(0.4 * _s, -0.6 * _s), tr, tl]), Color("#6a4a3a") * _hl(2))
+            draw_colored_polygon(PackedVector2Array([l + Vector2(-0.4 * _s, -0.6 * _s), r + Vector2(0.4 * _s, -0.6 * _s), r, l]), Color("#4a3428") * _hl(2))
+            for tip in [l + Vector2(-0.4 * _s, -0.6 * _s), r + Vector2(0.4 * _s, -0.6 * _s)]:
+                var tv: Vector2 = tip
+                draw_line(tv, tv + Vector2(0, -0.5 * _s), Color("#d8a040"), 4)
+            draw_line(tl, tr, Color("#d8a040"), 4)
+            draw_circle((tl + tr) / 2.0 + Vector2(0, -0.2 * _s), 0.25 * _s, Color("#ffd23f"))
+        if done >= 4:
+            var b := _iso(7.0, 6.5)
+            draw_line(b, b + Vector2(0, -1.6 * _s), Color("#5a3a1a"), maxf(6.0, 0.35 * _s))
+            for k in 7:
+                var ang := TAU * k / 7.0
+                draw_circle(b + Vector2(cos(ang) * 1.0 * _s, -2.2 * _s + sin(ang) * 0.5 * _s), 0.7 * _s, Color("#2f7f2f") * _hl(3))
+            draw_circle(b + Vector2(0, -2.3 * _s), 0.8 * _s, Color("#3f9a3a"))
+            for k in 4:
+                draw_line(b + Vector2((k - 1.5) * 0.4 * _s, -1.6 * _s), b + Vector2((k - 1.5) * 0.5 * _s, -0.2 * _s), Color("#6b4423"), 1)
+        if done >= 5:
+            for k in 6:
+                var p := _iso(1.4 + k * 1.0, 3.6, 1.5)
+                draw_line(p, p + Vector2(0, 8), Color("#5a3a1a"), 2)
+                draw_circle(p + Vector2(0, 16), 8, [Color("#e8302a"), Color("#ffd23f")][k % 2] * _hl(4))
+            _text(_iso(4.0, 3.45, 1.0), "ĐÌNH LÀNG", int(_s * 0.34) + 6, Color("#ffe27a"))

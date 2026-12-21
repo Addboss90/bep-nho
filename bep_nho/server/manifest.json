@@ -1,7 +1,7 @@
 {
-    "version_code":  15,
-    "version_name":  "0.5.9",
+    "version_code":  16,
+    "version_name":  "0.6.0",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "f0b2bd9b9929a061ef8abe93bdc97e559bf7eac3a0a9c1a2cf0ab313a5ca5c05",
-    "notes":  "Màn Cấp độ mới + Phần thưởng như game gốc, nút THƯỞNG (Nhi Anh nhắc), KHO 12 ô, nút búa về nhà hàng. Mọi chữ \u0027quà\u0027 đổi thành CHỒNG / thưởng."
+    "sha256":  "98fa6d870dfeab92990d177963a7d6da4396c3c7aa84d7dce0f77629a8c51354",
+    "notes":  "Khu nhà hàng phóng to/thu nhỏ (chụm 2 ngón) và kéo xem; thêm 4 khu mới: Ruộng lúa, Trường làng, Bãi biển, Đình làng (tổng 8 khu)."
 }
