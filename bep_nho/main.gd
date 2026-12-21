@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 29
+const CURRENT_VERSION_CODE := 30
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -78,7 +78,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.7.3"
+const VERSION_NAME := "0.7.4"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -400,8 +400,8 @@ func spend_coins(cost: int) -> bool:
 
 func _on_town_task(energy_reward: int, area_finished: bool) -> void:
     energy = mini(energy + energy_reward, ENERGY_CAP)
-    if sfx != null:
-        sfx.play("applause")   # xây xong: vỗ tay + khán giả hoan hô (không còn tiếng bíp)
+    if sfx != null and area_finished:
+        sfx.play("applause")   # chỉ vỗ tay khi XÂY XONG CẢ KHU (mỗi bước xây đã có tiếng búa + khoan)
     if area_finished:
         gems = clampi(gems + 20, 0, COIN_CAP)
     if area_finished and chest != null:

@@ -1,7 +1,7 @@
 {
-    "version_code":  29,
-    "version_name":  "0.7.3",
+    "version_code":  30,
+    "version_name":  "0.7.4",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "41a6dc4c8be14992f88a45966121bb6bc0a735bda7e070f4b91fe7f6ba0b81b1",
-    "notes":  "Máy có quầng sáng + nhún, chạm máy món bay ra ô; nút KHO hình nhà kho."
+    "sha256":  "1dd0860aef728f2c23a65974c779b1dd65fdcf9158f18187574acdbf42ba2513",
+    "notes":  "Bấm xây có tiếng búa gõ + máy khoan; vỗ tay chỉ khi xây xong khu và lên cấp."
 }

@@ -481,6 +481,9 @@ func _do_build() -> void:
         tw.tween_property(_dlg_btn, "modulate", Color.WHITE, 0.2)
         return
     _dlg.visible = false
+    var sx: Variant = _game.get("sfx")
+    if sx != null:
+        sx.call("play", "build")   # búa gõ + máy khoan khi bắt đầu xây
     done += 1
     var finished := false
     if done >= 5:
