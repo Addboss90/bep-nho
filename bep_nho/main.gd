@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 30
+const CURRENT_VERSION_CODE := 31
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -78,7 +78,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.7.4"
+const VERSION_NAME := "0.7.5"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -727,9 +727,9 @@ func _build_ui() -> void:
     storage_button = _button("KHO 0/12", Color("#ff9f43"), Color("#3b2005"))
     storage_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     storage_button.add_theme_font_size_override("font_size", 15)
-    storage_button.icon = load("res://assets/kho.svg")   # hình nhà kho
+    storage_button.icon = load("res://assets/kho.png") if ResourceLoader.exists("res://assets/kho.png") else load("res://assets/kho.svg")   # hình nhà kho (ảnh vẽ)
     storage_button.expand_icon = true
-    storage_button.add_theme_constant_override("icon_max_width", 40)
+    storage_button.add_theme_constant_override("icon_max_width", 58)
     storage_button.pressed.connect(func() -> void: storage_ui.open())
     storage_button.set_drag_forwarding(Callable(), Callable(self, "_storage_can_drop"), Callable(self, "_storage_drop"))
     bottom.add_child(storage_button)

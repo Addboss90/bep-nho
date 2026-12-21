@@ -1,7 +1,7 @@
 {
-    "version_code":  30,
-    "version_name":  "0.7.4",
+    "version_code":  31,
+    "version_name":  "0.7.5",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "1dd0860aef728f2c23a65974c779b1dd65fdcf9158f18187574acdbf42ba2513",
-    "notes":  "Bấm xây có tiếng búa gõ + máy khoan; vỗ tay chỉ khi xây xong khu và lên cấp."
+    "sha256":  "1d4837abdc1dcbbe88fdf2ca5040aae25e3aaa5b1df5b7aa5abd83c9a69be12f",
+    "notes":  "Nút KHO dùng ảnh nhà kho vẽ mới."
 }
