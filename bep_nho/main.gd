@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 9
+const CURRENT_VERSION_CODE := 10
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -48,6 +48,8 @@ var chest: CanvasLayer
 var level_bar: PanelContainer
 var hint: Node
 var sfx: Node
+var music: Node
+var music_button: Button
 var shop: Node
 var tut: CanvasLayer
 var energy_pop: CanvasLayer
@@ -73,6 +75,10 @@ func _ready() -> void:
     add_child(fx)
     sfx = preload("res://sfx.gd").new()
     add_child(sfx)
+    music = preload("res://music.gd").new()
+    add_child(music)
+    music_button.text = "🎵" if music.enabled else "🔇"
+    music_button.pressed.connect(_on_music_button_pressed)
     hint = preload("res://hint_fx.gd").new()
     add_child(hint)
     hint.setup(self)
@@ -102,6 +108,9 @@ func _notification(what: int) -> void:
         if local_state_dirty and network_service != null:
             network_service.save_state(client_id, _game_state(), _save_revision)
         _refresh()
+
+func _on_music_button_pressed() -> void:
+    music_button.text = "🎵" if music.toggle() else "🔇"
 
 # ------------------------------------------------------------------ mạng (giữ nguyên bản Codex)
 
@@ -274,6 +283,10 @@ func _build_ui() -> void:
     gift_button.custom_minimum_size = Vector2(84, 44)
     gift_button.pressed.connect(func() -> void: shop.open())
     stats.add_child(gift_button)
+    music_button = _button("🎵", Color("#405b6c"), Color("#fff4dc"))
+    music_button.custom_minimum_size = Vector2(48, 44)
+    music_button.tooltip_text = "Bật/tắt nhạc nền"
+    stats.add_child(music_button)
 
     level_bar = preload("res://level_map.gd").new()
     layout.add_child(level_bar)
