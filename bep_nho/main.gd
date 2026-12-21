@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 25
+const CURRENT_VERSION_CODE := 26
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -65,6 +65,7 @@ var home_button: Button
 var fog: Array[int] = []
 var intro: CanvasLayer
 var rest_reminder: CanvasLayer
+var bottom_filled := false
 var board_decor: Control
 var _decor_pos := Vector2(-1, -1)
 ## Đống quà chờ (món từ phần thưởng lên cấp) + kho 12 ô (acc2 21/12, kiểu game gốc). Mỗi phần tử [kind, tier].
@@ -77,7 +78,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.6.9"
+const VERSION_NAME := "0.7.0"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -106,6 +107,7 @@ func _ready() -> void:
         _fog_init()
     else:
         _fog_sanitize()
+    _fill_bottom_rows()
     _build_ui()
     fx = preload("res://drag_fx.gd").new()
     add_child(fx)
@@ -228,6 +230,20 @@ func _fog_init() -> void:
     _fog_spread()
     _fog_level_unlock()
     _remove_boxes()
+
+## 21/12 chủ: 2 hàng cuối (chỗ thùng cũ) bỏ trống -> lấp nguyên liệu cấp thấp theo chuỗi đã mở. Chỉ làm 1 lần
+## mỗi bản lưu (cờ "bottom_filled"); ô đang có món hoặc máy thì giữ nguyên.
+func _fill_bottom_rows() -> void:
+    if bottom_filled:
+        return
+    bottom_filled = true
+    var kinds: Array = Chains.unlocked_kinds(kitchen_level)
+    if kinds.is_empty():
+        kinds = [0, 1, 2]
+    for i in range((ROWS - 2) * COLUMNS, CELL_COUNT):
+        if board[i] == 0 and not gens.is_generator(i) and (fog.size() != CELL_COUNT or fog[i] == 0):
+            board_kinds[i] = int(kinds[rng.randi_range(0, kinds.size() - 1)])
+            board[i] = 1 if rng.randf() < 0.7 else 2
 
 ## 21/12 chủ: bỏ thùng giấy. Ô thùng (fog >= 2) thành ô trống; món độn dưới thùng bỏ đi. Ô kính giữ nguyên.
 func _remove_boxes() -> void:
@@ -385,7 +401,7 @@ func spend_coins(cost: int) -> bool:
 func _on_town_task(energy_reward: int, area_finished: bool) -> void:
     energy = mini(energy + energy_reward, ENERGY_CAP)
     if sfx != null:
-        sfx.play("merge")
+        sfx.play("applause")   # xây xong: vỗ tay + khán giả hoan hô (không còn tiếng bíp)
     if area_finished:
         gems = clampi(gems + 20, 0, COIN_CAP)
     if area_finished and chest != null:
@@ -760,6 +776,9 @@ func _refresh() -> void:
         if gens.is_generator(index):
             gens.decorate(cell, index)
             continue
+        var old_badge := cell.get_node_or_null("Badge")   # ô vừa hết là máy -> bỏ nhãn máy
+        if old_badge != null:
+            old_badge.queue_free()
         cell.remove_theme_color_override("font_color")
         if is_locked(index):
             cell.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -829,6 +848,28 @@ func _ensure_generators() -> bool:
     gens.mark_board(board)
     return waiting
 
+## Máy nảy lên + toả bụi sáng khi tạo nguyên liệu.
+func _bounce_machine(c: Control) -> void:
+    c.pivot_offset = c.size * 0.5
+    var tw := c.create_tween()
+    tw.tween_property(c, "scale", Vector2(1.18, 0.86), 0.07)
+    tw.tween_property(c, "scale", Vector2(0.92, 1.1), 0.08)
+    tw.tween_property(c, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+    for k in 6:
+        var d := Label.new()
+        d.text = "✦"
+        d.add_theme_font_size_override("font_size", 14)
+        d.add_theme_color_override("font_color", Color(1, 0.95, 0.6))
+        d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        add_child(d)
+        var start := c.global_position + c.size * 0.5
+        d.global_position = start
+        var ang := TAU * k / 6.0
+        var t2 := d.create_tween().set_parallel()
+        t2.tween_property(d, "global_position", start + Vector2(cos(ang), sin(ang)) * c.size.x * 0.6, 0.35)
+        t2.tween_property(d, "modulate:a", 0.0, 0.35)
+        t2.chain().tween_callback(d.queue_free)
+
 func _tap_generator(index: int) -> void:
     var r: Dictionary = gens.tap(index, board, energy)
     if r.ok:
@@ -840,6 +881,7 @@ func _tap_generator(index: int) -> void:
         _save_game()
         fx.spawn_pop(cells[r.slot], Chains.icon(r.kind, r.tier))
         sfx.play("spawn")
+        _bounce_machine(cells[index])
         hint.poke()
         tut.notify("spawn")
     elif r.reason != "":
@@ -1015,7 +1057,7 @@ func _on_order_delivered(source: int, _reward: int) -> void:
         if _fog_level_unlock() > 0:
             status_label.text += " Thùng số %d đã mở thành ô kính!" % kitchen_level
         chest.open(kitchen_level)
-        sfx.play("levelup")
+        sfx.play("applause")   # lên cấp: vỗ tay + hoan hô
         if orders != null:
             orders.celebrate()
     else:
@@ -1092,6 +1134,7 @@ func _game_state() -> Dictionary:
     if fog.size() == CELL_COUNT:
         state["fog"] = fog
     state["stack"] = reward_stack
+    state["bottom_filled"] = bottom_filled
     state["storage"] = storage
     if orders != null:
         state["orders"] = orders.get_state()
@@ -1181,6 +1224,7 @@ func _apply_game_state(data: Dictionary) -> bool:
             for it in arr:
                 if it is Array and (it as Array).size() == 2 and dst.size() < (64 if key == "stack" else STORAGE_SLOTS):
                     dst.append([clampi(int(it[0]), 0, Chains.chain_count() - 1), clampi(int(it[1]), 1, 7)])
+    bottom_filled = bool(data.get("bottom_filled", false))
     var saved_fog: Variant = data.get("fog", null)
     if saved_fog is Array and (saved_fog as Array).size() == CELL_COUNT:
         fog.resize(CELL_COUNT)

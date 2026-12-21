@@ -95,7 +95,7 @@ func _init() -> void:
     for i in SLOTS:
         var card := PanelContainer.new()
         card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        card.custom_minimum_size = Vector2(0, 118)
+        card.custom_minimum_size = Vector2(0, 142)
         card.set_drag_forwarding(Callable(), Callable(self, "_can_drop").bind(i), Callable(self, "_drop").bind(i))
         row.add_child(card)
         _cards.append(card)
@@ -259,7 +259,7 @@ func _redraw(i: int) -> void:
     if ResourceLoader.exists(av_path):
         var av := TextureRect.new()
         av.texture = load(av_path)
-        av.custom_minimum_size = Vector2(58, 58)   # ảnh khách to, rõ mặt
+        av.custom_minimum_size = Vector2(84, 84)   # ảnh khách to gần kín thẻ, không cắt đầu
         av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

@@ -173,24 +173,52 @@ func decorate(button: Button, cell: int) -> void:
     var g: Dictionary = _gens[gi]
     var kinds: Array = g["kinds"]
     var k := int(kinds[0])
-    button.icon = Chains.icon(k, 1)
+    # ảnh máy vẽ (assets/machines/<chuỗi>.png: 0 rau, 1 bột/bánh mì, 2 trứng, 4 sữa); chưa có ảnh thì dùng icon món
+    var mpath := "res://assets/machines/%d.png" % k
+    var has_art := ResourceLoader.exists(mpath)
+    button.icon = load(mpath) if has_art else Chains.icon(k, 1)
     button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP   # hình trên, số lượt / giờ chờ dưới
-    button.add_theme_constant_override("icon_max_width", int(maxf(24.0, button.size.x * 0.55)))
-    button.add_theme_font_size_override("font_size", 13)
+    button.add_theme_constant_override("icon_max_width", int(maxf(24.0, button.size.x * (0.78 if has_art else 0.55))))
+    button.add_theme_font_size_override("font_size", 11 if has_art else 13)
     var left := int(g["charges"])
-    button.text = ("⚙%d" % left) if left > 0 else _fmt_time(seconds_left(cell))
+    var info := ("⚡1 · %d" % left) if left > 0 else ("⏳" + _fmt_time(seconds_left(cell)))
+    if has_art:
+        # máy to kín ô; năng lượng + lượt còn lại = nhãn nhỏ đè ở đáy ô
+        button.text = ""
+        button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+        button.add_theme_constant_override("icon_max_width", int(maxf(24.0, button.size.x * 0.92)))
+        var badge := button.get_node_or_null("Badge") as Label
+        if badge == null:
+            badge = Label.new()
+            badge.name = "Badge"
+            badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+            badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+            badge.add_theme_font_size_override("font_size", 11)
+            var bs := StyleBoxFlat.new()
+            bs.set_corner_radius_all(8)
+            bs.content_margin_left = 4
+            bs.content_margin_right = 4
+            badge.add_theme_stylebox_override("normal", bs)
+            button.add_child(badge)
+        (badge.get_theme_stylebox("normal") as StyleBoxFlat).bg_color = Color("#2f8a3a") if left > 0 else Color("#7d7a74")
+        badge.add_theme_color_override("font_color", Color.WHITE)
+        badge.text = info
+        badge.reset_size()
+        badge.position = Vector2((button.size.x - badge.size.x) * 0.5, button.size.y - badge.size.y - 1)
+    else:
+        button.text = info
     var names := []
     for kk in kinds:
         names.append(Chains.chain_name(int(kk)))
     button.tooltip_text = "Máy %s · chạm để tạo (1 năng lượng) · còn %d/%d lượt" % [", ".join(names), left, int(g["max"])]
     var sb := StyleBoxFlat.new()
-    sb.bg_color = Color("#3d2f4f") if left > 0 else Color("#2a2533")
-    sb.set_corner_radius_all(10)
+    sb.bg_color = Color("#fff4dc") if left > 0 else Color("#d9d2c6")
+    sb.set_corner_radius_all(12)
     sb.border_color = Chains.chain_color(k)
     sb.set_border_width_all(3 if left > 0 else 1)
     button.add_theme_stylebox_override("normal", sb)
     button.add_theme_stylebox_override("hover", sb)
-    button.add_theme_color_override("font_color", Color("#ffe9b0") if left > 0 else Color("#9aa3b0"))
+    button.add_theme_color_override("font_color", Color("#7a4a12") if left > 0 else Color("#7d7a74"))
 
 ## Có máy nào vừa hồi xong kể từ lần gọi trước (main.gd gọi trong _process mỗi giây để vẽ lại).
 func tick() -> bool:
