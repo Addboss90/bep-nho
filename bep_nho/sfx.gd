@@ -1,0 +1,75 @@
+extends Node
+## Âm thanh + rung nhẹ tự sinh bằng code (Claude viết, file riêng). Không dùng file âm thanh của game nào khác:
+## mọi tiếng được tổng hợp từ sóng sin/vuông lúc khởi động thành AudioStreamWAV (PCM 16-bit, 22050 Hz).
+##
+## Gắn (xem README_SFX.md):
+##   var sfx = preload("res://sfx.gd").new(); add_child(sfx)
+##   sfx.play("merge")   # "pick", "drop", "merge", "coin", "spawn", "error", "gift"
+## Tắt/bật: sfx.enabled = false; rung: sfx.haptics = false
+
+const RATE := 22050
+const VOICES := 6
+
+var enabled := true
+var haptics := true
+var _streams := {}
+var _players: Array[AudioStreamPlayer] = []
+var _next := 0
+
+func _ready() -> void:
+    for i in VOICES:
+        var p := AudioStreamPlayer.new()
+        p.volume_db = -6.0
+        add_child(p)
+        _players.append(p)
+    # (tần số đầu, tần số cuối, thời gian giây, kiểu sóng, âm lượng)
+    _streams["pick"] = _tone([[520.0, 760.0, 0.06, "sine", 0.5]])
+    _streams["drop"] = _tone([[420.0, 300.0, 0.07, "sine", 0.5]])
+    _streams["merge"] = _tone([[523.0, 523.0, 0.07, "sine", 0.55], [659.0, 659.0, 0.07, "sine", 0.55], [784.0, 1046.0, 0.14, "sine", 0.6]])
+    # acc3 21/12: xu + lỗi đổi sóng vuông -> "soft" (bớt chói: năng lượng >3,5 kHz 15% -> 0%, độ to giữ nguyên)
+    _streams["coin"] = _tone([[1046.0, 1046.0, 0.06, "soft", 0.42], [1568.0, 1568.0, 0.18, "soft", 0.38]])
+    _streams["spawn"] = _tone([[300.0, 620.0, 0.09, "sine", 0.45]])
+    _streams["error"] = _tone([[220.0, 165.0, 0.16, "soft", 0.5]])
+    _streams["gift"] = _tone([[523.0, 523.0, 0.08, "sine", 0.5], [784.0, 784.0, 0.08, "sine", 0.5], [1046.0, 1046.0, 0.08, "sine", 0.5], [1568.0, 1568.0, 0.22, "sine", 0.5]])
+
+func play(name: String) -> void:
+    if enabled and _streams.has(name):
+        var p := _players[_next]
+        _next = (_next + 1) % VOICES
+        p.stream = _streams[name]
+        p.play()
+    if haptics and OS.has_feature("mobile"):
+        var ms: int = {"merge": 35, "coin": 25, "error": 60, "gift": 50}.get(name, 0)
+        if ms > 0:
+            Input.vibrate_handheld(ms)
+
+## Ghép nhiều đoạn [f0, f1, giây, sóng, âm lượng] nối tiếp thành 1 tiếng, có tắt dần cuối mỗi đoạn để không "lụp bụp".
+func _tone(parts: Array) -> AudioStreamWAV:
+    var data := PackedByteArray()
+    var phase := 0.0
+    for part in parts:
+        var f0: float = part[0]
+        var f1: float = part[1]
+        var dur: float = part[2]
+        var wave: String = part[3]
+        var vol: float = part[4]
+        var n := int(dur * RATE)
+        for i in n:
+            var k := float(i) / n
+            var f := lerpf(f0, f1, k)
+            phase += TAU * f / RATE
+            var s := sin(phase)
+            if wave == "soft":
+                s = 0.8 * sin(phase) + 0.2 * sin(2.0 * phase)
+            elif wave == "square":
+                s = 1.0 if sin(phase) >= 0.0 else -1.0
+            var env := minf(1.0, i / (RATE * 0.004)) * (1.0 - k) ** 1.5
+            var v := int(clampf(s * env * vol, -1.0, 1.0) * 32767.0)
+            data.append(v & 0xFF)
+            data.append((v >> 8) & 0xFF)
+    var w := AudioStreamWAV.new()
+    w.format = AudioStreamWAV.FORMAT_16_BITS
+    w.mix_rate = RATE
+    w.stereo = false
+    w.data = data
+    return w

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bếp Nhỏ 0.5.3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Be+Vietnam+Pro:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff6e6,#14202e);--card:light-dark(#ffffff,#1d2d40);--ink:light-dark(#2a1d10,#f3ead8);--soft:light-dark(#6b5a45,#b9c3cf);--gold:#f0b54a;--pink:#e7799a;--line:light-dark(#ecd9b8,#2f4259)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+header{background:#14202e;color:#f3ead8;padding:40px 16px 48px}
+.wrap{max-width:960px;margin:0 auto}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:32px;align-items:center}
+.hero img{width:100%;max-width:300px;justify-self:center;filter:drop-shadow(0 18px 30px #0008)}
+h1{font:800 52px/1.05 "Baloo 2",system-ui;color:var(--gold);margin:0 0 8px}
+.ver{color:#b9c3cf;margin:0 0 20px}
+.btns{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;text-decoration:none;font:600 17px "Be Vietnam Pro",system-ui;border:0;border-radius:14px;padding:14px 22px;min-height:48px;cursor:pointer}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.main{background:var(--gold);color:#2a1d10}.alt{background:#2f4259;color:#f3ead8}
+.ver2{margin:14px 0 0;color:#b9c3cf}.ver2 a{color:#ffd98a}
+section{padding:36px 16px}
+h2{font:800 30px/1.1 "Baloo 2",system-ui;margin:0 0 16px}
+ol.steps{list-style:none;padding:0;margin:0;display:grid;gap:12px;counter-reset:s}
+ol.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 64px;position:relative}
+ol.steps li::before{content:counter(s);position:absolute;left:16px;top:12px;width:34px;height:34px;border-radius:50%;background:var(--pink);color:#fff;font:800 18px/34px "Baloo 2";text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.grid div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.grid b{display:block;color:var(--pink)}
+.note{color:var(--soft);font-size:14px}
+code{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+@media(max-width:640px){.hero{grid-template-columns:1fr}.hero img{max-width:180px}h1{font-size:40px}}
+</style>
+</head>
+<body>
+<header><div class="wrap hero">
+  <img src="icon.svg" alt="Biểu tượng Bếp Nhỏ: một chiếc nồi">
+  <div>
+    <h1>Bếp Nhỏ</h1>
+    <p class="ver">Game ghép món nấu ăn cho Android · bản 0.5.3 (bản thử, debug)</p>
+    <div class="btns">
+      <a class="btn main" href="https://github.com/Addboss90/bep-nho/releases/download/v0.5.3/BepNho-0.5.3.apk">Tải game (APK, 27 MB)</a>
+      <a class="btn alt" href="https://github.com/Addboss90/bep-nho/archive/refs/tags/v0.5.3.zip">Tải mã nguồn (ZIP)</a>
+    </div>
+    <p class="ver2">Mã nguồn: <a href="https://github.com/Addboss90/bep-nho">github.com/Addboss90/bep-nho</a></p>
+  </div>
+</div></header>
+
+<section><div class="wrap">
+  <h2>Cài lên điện thoại</h2>
+  <ol class="steps">
+    <li>Bấm <b>Tải game</b> trên điện thoại Android (hoặc tải trên máy tính rồi gửi sang điện thoại qua Zalo / cáp).</li>
+    <li>Mở file <b>BepNho-0.5.3.apk</b>. Android hỏi “Cho phép cài ứng dụng từ nguồn này” → chọn <b>Cho phép</b> → <b>Cài đặt</b>.</li>
+    <li>Play Protect có thể cảnh báo vì đây là bản thử chưa đăng cửa hàng → chọn <b>Vẫn cài đặt</b>.</li>
+    <li>Mở game chơi. Lần sau có bản mới, game tự báo, bấm <b>CẬP NHẬT</b>.</li>
+  </ol>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Có gì trong bản này</h2>
+  <div class="grid">
+    <div><b>Bàn 7×7</b>Chạm máy lấy nguyên liệu, kéo 2 món giống nhau để ghép, cao nhất cấp 7.</div>
+    <div><b>7 chuỗi món</b>Rau củ, bánh mì, trứng, cà chua, sữa & phô mai, bánh ngọt, món đặc biệt.</div>
+    <div><b>Khách & rương</b>3 khách cùng lúc, lên cấp mở rương quà và chuỗi mới.</div>
+    <div><b>Gợi ý thông minh</b>Đứng yên 5 giây, game chỉ món giao được hoặc cặp cần ghép.</div>
+    <div><b>Lưu an toàn</b>Lưu trên máy và máy chủ; mất mạng hay tắt app đột ngột không mất tiến trình.</div>
+    <div><b>Mã nguồn</b>Dự án Godot 4.8 (GDScript) + máy chủ Python. Mở bằng Godot, chọn thư mục <code>bep_nho</code>.</div>
+  </div>
+  <p class="note">Mã nguồn không gồm khoá bí mật của máy chủ, khoá ký ứng dụng hay dữ liệu người chơi.</p>
+</div></section>
+
+</body>
+</html>

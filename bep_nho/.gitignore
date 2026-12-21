@@ -1,0 +1,12 @@
+.godot/
+export.cfg
+*.apk
+*.idsig
+server_key.pem
+*.key
+*.keystore
+*.jks
+*.p12
+*.pfx
+bep_nho_tls_key.pem
+_render_nitro_icon.gd.uid

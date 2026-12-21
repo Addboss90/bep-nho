@@ -1,0 +1,7 @@
+{
+  "version_code": 9,
+  "version_name": "0.5.3",
+  "apk_url": "https://116.118.3.75:8301/bep_nho_debug.apk",
+  "sha256": "ef5c3eec115e5df0721a8b631538d79d600166d51efda05c5ef35e3fb60d9545",
+  "notes": "Máy mới chờ tới khi có ô trống; giới hạn cấp bếp 999; hồi năng lượng offline tối đa 24 giờ; lưu mạng giữ bản chờ tới khi máy chủ xác nhận."
+}

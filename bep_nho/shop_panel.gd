@@ -1,0 +1,261 @@
+extends CanvasLayer
+## Cửa hàng quà năng lượng (Claude viết, file riêng). KHÔNG phải tiền thật: bấm gói -> gửi lệnh lên máy chủ Bếp Nhỏ
+## (POST /api/v1/shop/claim) -> máy chủ luôn duyệt -> cộng năng lượng/xu. Mỗi lần bấm có grant_id riêng, máy chủ trả
+## lại cùng grant_id nên mạng lag / bấm 2 lần không cộng trùng.
+##
+## Gắn (xem README_SHOP_PANEL.md):
+##   var shop = preload("res://shop_panel.gd").new(); add_child(shop)
+##   shop.setup(client_id)
+##   shop.granted.connect(_on_shop_granted)    # (energy_add, coins_add) -> cộng vào game, _refresh, _save_game
+##   nút "QUÀ" trong giao diện gọi shop.open()
+
+signal granted(grant_id: String, energy_add: int, coins_add: int)
+signal update_failed(message: String)
+
+const SERVER_URL := "https://116.118.3.75:8301"
+const TLS_CERT_PATH := "res://server_cert.pem"
+const PENDING_PATH := "user://bep_nho_shop_pending.json"
+const PACKS := [
+    {"id": "energy_100", "title": "100 năng lượng", "energy": 100, "coins": 0, "color": Color("#f1b85b")},
+    {"id": "energy_200", "title": "200 năng lượng", "energy": 200, "coins": 0, "color": Color("#f08a5d")},
+    {"id": "coins_500", "title": "500 xu", "energy": 0, "coins": 500, "color": Color("#8fd19e")},
+]
+
+var _client_id := ""
+var _http: HTTPRequest
+var _busy := false
+var _tls_ready := false
+var _pending := {}            # grant_id -> pack
+var _root: Control
+var _status: Label
+var _buttons: Array[Button] = []
+
+func _init() -> void:
+    layer = 20
+
+func _ready() -> void:
+    _http = HTTPRequest.new()
+    _http.timeout = 15.0
+    _http.request_completed.connect(_on_done)
+    add_child(_http)
+    var cert := X509Certificate.new()
+    var cert_error := cert.load(TLS_CERT_PATH)
+    if cert_error == OK:
+        _http.set_tls_options(TLSOptions.client(cert))
+        _tls_ready = true
+    else:
+        push_error("shop_panel: không tải được %s (mã %d)." % [TLS_CERT_PATH, cert_error])
+    _build()
+    _root.visible = false
+    _load_pending()
+    if not _tls_ready:
+        _status.text = "Thiếu chứng chỉ máy chủ"
+        call_deferred("_report_missing_certificate")
+
+func _report_missing_certificate() -> void:
+    update_failed.emit("Thiếu chứng chỉ máy chủ")
+
+func setup(client_id: String) -> void:
+    _client_id = client_id
+    if not _pending.is_empty():
+        call_deferred("_retry_pending")
+
+func open() -> void:
+    _status.text = "Quà tặng miễn phí · chọn một gói" if _tls_ready else "Thiếu chứng chỉ máy chủ"
+    _root.visible = true
+    var panel: Control = _root.get_child(1)
+    panel.pivot_offset = panel.size / 2
+    panel.scale = Vector2.ONE * 0.85
+    panel.create_tween().tween_property(panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func close() -> void:
+    _root.visible = false
+
+## Gửi yêu cầu nhận gói (gọi từ nút). Trả false nếu đang bận / thiếu client_id.
+func claim(pack_id: String) -> bool:
+    if not _tls_ready:
+        _status.text = "Thiếu chứng chỉ máy chủ"
+        update_failed.emit("Thiếu chứng chỉ máy chủ")
+        return false
+    if _busy or _client_id.is_empty():
+        return false
+    var pack := _find(pack_id)
+    if pack.is_empty():
+        return false
+    var grant_id := ""
+    if not _pending.is_empty():
+        grant_id = str(_pending.keys()[0])
+        pack = _pending[grant_id]
+    else:
+        grant_id = _new_grant_id()
+        _pending[grant_id] = pack
+        if not _write_pending():
+            _pending.clear()
+            _status.text = "Không lưu được mã nhận quà; thử lại nhé."
+            return false
+    var body := JSON.stringify({"client_id": _client_id, "pack": pack["id"], "grant_id": grant_id})
+    var err := _http.request(SERVER_URL + "/api/v1/shop/claim", PackedStringArray(["Content-Type: application/json"]),
+            HTTPClient.METHOD_POST, body)
+    if err != OK:
+        _status.text = "Không gửi được yêu cầu, thử lại nhé."
+        return false
+    _busy = true
+    _set_buttons(false)
+    _status.text = "Đang nhận quà..."
+    return true
+
+func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+    _busy = false
+    _set_buttons(true)
+    if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+        _status.text = "Chưa kết nối được máy chủ (mã %d). Thử lại sau." % code
+        return
+    var data: Variant = JSON.parse_string(body.get_string_from_utf8())
+    if not (data is Dictionary) or not bool(data.get("ok", false)):
+        _status.text = "Máy chủ chưa duyệt gói này."
+        return
+    var gid := str(data.get("grant_id", ""))
+    if not _pending.has(gid):
+        _status.text = "Gói này đã nhận rồi."
+        return
+    var pack: Dictionary = _pending[gid]
+    var e := int(data.get("energy_add", pack["energy"]))
+    var c := int(data.get("coins_add", pack["coins"]))
+    granted.emit(gid, e, c)
+    _status.text = "Đã nhận %s!" % pack["title"]
+    _pop_label("+" + pack["title"])
+
+## Chỉ xoá grant sau khi main đã lưu phần thưởng và grant_id trong save game.
+func acknowledge_grant(grant_id: String) -> void:
+    if _pending.has(grant_id):
+        _pending.erase(grant_id)
+        _write_pending()
+
+func _retry_pending() -> void:
+    if _pending.is_empty() or _busy:
+        return
+    var p: Dictionary = _pending.values()[0]
+    claim(str(p["id"]))
+
+func _write_pending() -> bool:
+    if _pending.is_empty():
+        if FileAccess.file_exists(PENDING_PATH):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(PENDING_PATH))
+        return true
+    var file := FileAccess.open(PENDING_PATH, FileAccess.WRITE)
+    if file == null:
+        return false
+    var gid: String = str(_pending.keys()[0])
+    file.store_string(JSON.stringify({"grant_id": gid, "pack_id": _pending[gid]["id"]}))
+    file.flush()
+    var ok := file.get_error() == OK
+    file.close()
+    return ok
+
+func _load_pending() -> void:
+    if not FileAccess.file_exists(PENDING_PATH):
+        return
+    var file := FileAccess.open(PENDING_PATH, FileAccess.READ)
+    if file == null:
+        return
+    var data: Variant = JSON.parse_string(file.get_as_text())
+    if not (data is Dictionary):
+        return
+    var gid := str(data.get("grant_id", ""))
+    var pack := _find(str(data.get("pack_id", "")))
+    if gid.length() == 32 and not pack.is_empty():
+        _pending[gid] = pack
+
+# ------------------------------------------------------------------ giao diện
+
+func _build() -> void:
+    _root = Control.new()
+    _root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    add_child(_root)
+    var dim := ColorRect.new()
+    dim.color = Color(0, 0, 0, 0.55)
+    dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    dim.gui_input.connect(func(ev):
+        if ev is InputEventMouseButton and ev.pressed:
+            close())
+    _root.add_child(dim)
+    var panel := PanelContainer.new()
+    panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+    panel.custom_minimum_size = Vector2(340, 0)
+    panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+    panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+    var sb := StyleBoxFlat.new()
+    sb.bg_color = Color("#22324a")
+    sb.set_corner_radius_all(16)
+    sb.border_color = Color("#ffe4a3")
+    sb.set_border_width_all(2)
+    sb.content_margin_left = 16
+    sb.content_margin_right = 16
+    sb.content_margin_top = 14
+    sb.content_margin_bottom = 14
+    panel.add_theme_stylebox_override("panel", sb)
+    _root.add_child(panel)
+    var box := VBoxContainer.new()
+    box.add_theme_constant_override("separation", 10)
+    panel.add_child(box)
+    var title := Label.new()
+    title.text = "QUÀ CỦA BẾP"
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title.add_theme_font_size_override("font_size", 22)
+    title.add_theme_color_override("font_color", Color("#ffe4a3"))
+    box.add_child(title)
+    for p in PACKS:
+        var b := Button.new()
+        b.text = "Nhận " + p["title"]
+        b.custom_minimum_size.y = 50
+        b.add_theme_font_size_override("font_size", 16)
+        b.add_theme_color_override("font_color", Color("#241a12"))
+        var bs := StyleBoxFlat.new()
+        bs.bg_color = p["color"]
+        bs.set_corner_radius_all(12)
+        b.add_theme_stylebox_override("normal", bs)
+        var bh := bs.duplicate()
+        bh.bg_color = (p["color"] as Color).lightened(0.12)
+        b.add_theme_stylebox_override("hover", bh)
+        b.pressed.connect(claim.bind(p["id"]))
+        box.add_child(b)
+        _buttons.append(b)
+    _status = Label.new()
+    _status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _status.add_theme_font_size_override("font_size", 12)
+    _status.add_theme_color_override("font_color", Color("#a8bac7"))
+    box.add_child(_status)
+    var close_b := Button.new()
+    close_b.text = "ĐÓNG"
+    close_b.flat = true
+    close_b.add_theme_color_override("font_color", Color("#9bb6c6"))
+    close_b.pressed.connect(close)
+    box.add_child(close_b)
+
+func _set_buttons(on: bool) -> void:
+    for b in _buttons:
+        b.disabled = not on
+
+func _pop_label(text: String) -> void:
+    var l := Label.new()
+    l.text = text
+    l.add_theme_font_size_override("font_size", 26)
+    l.add_theme_color_override("font_color", Color("#8dffb0"))
+    var vp := _root.get_viewport_rect().size
+    l.position = Vector2(vp.x / 2 - 110, vp.y / 2 - 170)
+    _root.add_child(l)
+    var t := l.create_tween().set_parallel()
+    t.tween_property(l, "position:y", l.position.y - 50, 0.9).set_ease(Tween.EASE_OUT)
+    t.tween_property(l, "modulate:a", 0.0, 0.9).set_ease(Tween.EASE_IN)
+    t.chain().tween_callback(l.queue_free)
+
+func _find(pack_id: String) -> Dictionary:
+    for p in PACKS:
+        if p["id"] == pack_id:
+            return p
+    return {}
+
+func _new_grant_id() -> String:
+    var c := Crypto.new()
+    return c.generate_random_bytes(16).hex_encode()

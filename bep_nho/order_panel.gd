@@ -1,0 +1,272 @@
+extends PanelContainer
+## Bảng đơn hàng nhiều khách (Claude viết, file riêng).
+## 3 khách xếp hàng, mỗi khách đặt 1 món cụ thể (loại + cấp). Người chơi KÉO món từ bàn THẢ vào thẻ khách để giao.
+## Món khớp thì thẻ sáng xanh khi rê qua; giao xong thẻ nảy "Cảm ơn!" rồi khách mới đến.
+##
+## Gắn (xem README_ORDER_PANEL.md):
+##   var orders = preload("res://order_panel.gd").new()
+##   layout.add_child(orders)                       # thay cho order_card cũ
+##   orders.setup(self, FOOD_NAMES, Callable(self, "_food_texture"))
+##   orders.order_delivered.connect(_on_order_delivered)   # (source_cell, reward) -> xoá món ở ô, cộng xu, lưu
+##   orders.set_max_tier(order_tier)                # mỗi khi order_tier đổi
+## Lưu/nạp: orders.get_state() -> Array; orders.set_state(arr)
+
+signal order_delivered(source_cell: int, reward: int)
+
+const SLOTS := 3
+const CUSTOMERS := [
+    ["Bé Na", Color("#f29bb2")], ["Ông Tư", Color("#8fb3d9")], ["Cô Mai", Color("#f2c46d")],
+    ["Chú Bảy", Color("#8fd19e")], ["Bà Ba", Color("#c9a3e6")], ["Anh Khoa", Color("#f0a070")],
+]
+const OK_COLOR := Color("#8dffb0")
+
+var _game: Node = null
+var _names: Array = []
+var _icon: Callable
+var _max_tier := 2
+var _orders: Array = []        # mỗi phần tử: {"kind": int, "tier": int, "who": int}
+var _cards: Array[PanelContainer] = []
+var _rng := RandomNumberGenerator.new()
+var _kinds: Array = []         # chuỗi khách được đòi (rỗng = mọi loại trong _names)
+var _name_fn: Callable         # tuỳ chọn: (kind, tier) -> tên món theo cấp
+
+func _init() -> void:
+    _rng.randomize()
+    var sb := StyleBoxFlat.new()
+    sb.bg_color = Color("#273548")
+    sb.set_corner_radius_all(14)
+    sb.content_margin_left = 8
+    sb.content_margin_right = 8
+    sb.content_margin_top = 8
+    sb.content_margin_bottom = 8
+    add_theme_stylebox_override("panel", sb)
+    var row := HBoxContainer.new()
+    row.add_theme_constant_override("separation", 6)
+    add_child(row)
+    for i in SLOTS:
+        var card := PanelContainer.new()
+        card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        card.custom_minimum_size = Vector2(0, 92)
+        card.set_drag_forwarding(Callable(), Callable(self, "_can_drop").bind(i), Callable(self, "_drop").bind(i))
+        row.add_child(card)
+        _cards.append(card)
+
+## game: node có board, board_kinds (Array[int]); names: tên món theo loại; icon_fn: Callable(kind:int)->Texture2D
+func setup(game: Node, names: Array, icon_fn: Callable) -> void:
+    _game = game
+    _names = names
+    _icon = icon_fn
+    if _orders.is_empty():
+        for i in SLOTS:
+            _orders.append(_new_order())
+    _redraw_all()
+
+## Tuỳ chọn (acc3 21/12): chỉ đòi các chuỗi đã mở + tên món theo cấp. icon_fn ở setup có thể nhận (kind, tier).
+## Khách đang đòi chuỗi chưa mở (đơn cũ / save cũ) thì thay khách mới, để người chơi không bị kẹt.
+func set_kinds(kinds: Array, name_fn: Callable = Callable()) -> void:
+    if name_fn.is_valid():
+        _name_fn = name_fn
+    if kinds == _kinds:
+        return
+    _kinds = kinds.duplicate()
+    for i in _orders.size():
+        if not _kinds.is_empty() and not (int(_orders[i]["kind"]) in _kinds):
+            _orders[i] = _new_order()
+            if _game != null:
+                _redraw(i)
+
+## Cấp cao nhất khách có thể đòi (tăng dần theo tiến trình của main.gd).
+func set_max_tier(tier: int) -> void:
+    _max_tier = clampi(tier, 1, 7)
+
+func get_state() -> Array:
+    return _orders.duplicate(true)
+
+func set_state(state: Variant) -> void:
+    if not (state is Array) or state.size() != SLOTS:
+        return
+    var ok := []
+    for o in state:
+        if not (o is Dictionary):
+            return
+        ok.append({"kind": clampi(int(o.get("kind", 0)), 0, maxi(_names.size() - 1, 0)),
+                "tier": clampi(int(o.get("tier", 1)), 1, 7), "who": clampi(int(o.get("who", 0)), 0, CUSTOMERS.size() - 1)})
+    _orders = ok
+    if _game != null:
+        _redraw_all()
+
+## Ô nào trên bàn khớp với đơn i (để main.gd tự làm nút "giao" khi chạm nếu muốn). -1 nếu không có.
+func find_match(i: int) -> int:
+    var o: Dictionary = _orders[i]
+    for c in _game.board.size():
+        if _game.board[c] == o["tier"] and _game.board_kinds[c] == o["kind"]:
+            return c
+    return -1
+
+## Giao món ở ô source cho đơn i (dùng cho cả kéo thả lẫn chạm). Trả về true nếu giao được.
+func deliver(i: int, source: int) -> bool:
+    if not _matches(i, source):
+        return false
+    var o: Dictionary = _orders[i]
+    var reward: int = 6 + int(o["tier"]) * 6
+    _thank(i)
+    # acc3 21/12 (Codex soát lỗi #1): thay khách TRƯỚC khi báo, để main.gd lưu game thấy đơn mới chứ không phải đơn đã giao.
+    _orders[i] = _new_order()
+    order_delivered.emit(source, reward)
+    get_tree().create_timer(0.55).timeout.connect(func(): _redraw(i))
+    return true
+
+# ------------------------------------------------------------------ kéo thả
+
+func _can_drop(_pos: Vector2, data: Variant, i: int) -> bool:
+    if not (data is Dictionary and data.has("from")):
+        return false
+    var ok := _matches(i, int(data["from"]))
+    _set_glow(i, ok)
+    return ok
+
+func _drop(_pos: Vector2, data: Variant, i: int) -> void:
+    _set_glow(i, false)
+    var fx = _game.get("fx") if _game != null else null
+    if fx != null and fx.has_method("dropped"):
+        fx.dropped()
+    deliver(i, int(data["from"]))
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_DRAG_END:
+        for i in SLOTS:
+            _set_glow(i, false)
+
+func _matches(i: int, source: int) -> bool:
+    if _game == null or i < 0 or i >= _orders.size() or source < 0 or source >= _game.board.size():
+        return false
+    var o: Dictionary = _orders[i]
+    return _game.board[source] == o["tier"] and _game.board_kinds[source] == o["kind"]
+
+# ------------------------------------------------------------------ vẽ
+
+func _new_order() -> Dictionary:
+    var lo := maxi(1, _max_tier - 1)
+    var kind := _rng.randi_range(0, maxi(_names.size() - 1, 0))
+    if not _kinds.is_empty():
+        kind = int(_kinds[_rng.randi_range(0, _kinds.size() - 1)])
+    # khách không trùng người đang chờ (6 khách, 3 ô)
+    var free := []
+    for w in CUSTOMERS.size():
+        var used := false
+        for o in _orders:
+            if int(o["who"]) == w:
+                used = true
+        if not used:
+            free.append(w)
+    var who: int = free[_rng.randi_range(0, free.size() - 1)] if not free.is_empty() else _rng.randi_range(0, CUSTOMERS.size() - 1)
+    return {"kind": kind, "tier": _rng.randi_range(lo, _max_tier), "who": who}
+
+func _redraw_all() -> void:
+    for i in SLOTS:
+        _redraw(i)
+
+func _card_style(border: Color, width: int) -> StyleBoxFlat:
+    var sb := StyleBoxFlat.new()
+    sb.bg_color = Color("#1e2b3b")
+    sb.set_corner_radius_all(10)
+    sb.border_color = border
+    sb.set_border_width_all(width)
+    sb.content_margin_left = 4
+    sb.content_margin_right = 4
+    sb.content_margin_top = 4
+    sb.content_margin_bottom = 4
+    return sb
+
+func _set_glow(i: int, on: bool) -> void:
+    if i < _cards.size():
+        _cards[i].add_theme_stylebox_override("panel", _card_style(OK_COLOR if on else Color("#3a4d63"), 3 if on else 1))
+
+func _redraw(i: int) -> void:
+    if _game == null or i >= _cards.size():
+        return
+    var card := _cards[i]
+    for c in card.get_children():
+        c.queue_free()
+    _set_glow(i, false)
+    card.scale = Vector2.ONE
+    var o: Dictionary = _orders[i]
+    var who: Array = CUSTOMERS[o["who"]]
+    var box := VBoxContainer.new()
+    box.alignment = BoxContainer.ALIGNMENT_CENTER
+    box.add_theme_constant_override("separation", 2)
+    box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    card.add_child(box)
+    # mặt khách: hình tròn màu + chữ cái đầu (không dùng emoji vì font Android có thể thiếu)
+    var face := Label.new()
+    face.text = String(who[0]).substr(String(who[0]).rfind(" ") + 1, 1)
+    face.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    face.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    face.custom_minimum_size = Vector2(26, 26)
+    face.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    face.add_theme_font_size_override("font_size", 13)
+    face.add_theme_color_override("font_color", Color("#1b2430"))
+    var fs := StyleBoxFlat.new()
+    fs.bg_color = who[1]
+    fs.set_corner_radius_all(13)
+    face.add_theme_stylebox_override("normal", fs)
+    face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    box.add_child(face)
+    var nm := Label.new()
+    nm.text = who[0]
+    nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    nm.add_theme_font_size_override("font_size", 12)
+    nm.add_theme_color_override("font_color", Color("#9bb6c6"))
+    nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    box.add_child(nm)
+    var want := HBoxContainer.new()
+    want.alignment = BoxContainer.ALIGNMENT_CENTER
+    want.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    box.add_child(want)
+    var tex := TextureRect.new()
+    tex.texture = null
+    if _icon.is_valid():
+        tex.texture = _icon.call(o["kind"], o["tier"]) if _icon.get_argument_count() >= 2 else _icon.call(o["kind"])
+    tex.custom_minimum_size = Vector2(26, 26)
+    tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    want.add_child(tex)
+    var tl := Label.new()
+    tl.text = " cấp %d" % o["tier"]
+    tl.add_theme_font_size_override("font_size", 13)
+    tl.add_theme_color_override("font_color", Color("#fff2d8"))
+    tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    want.add_child(tl)
+    var rw := Label.new()
+    rw.text = "+%d xu" % (6 + o["tier"] * 6)
+    rw.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    rw.add_theme_font_size_override("font_size", 12)
+    rw.add_theme_color_override("font_color", Color("#f1b85b"))
+    rw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    box.add_child(rw)
+    var dish: String = _name_fn.call(o["kind"], o["tier"]) if _name_fn.is_valid() else (_names[o["kind"]] if o["kind"] < _names.size() else "món")
+    card.tooltip_text = "%s muốn %s (cấp %d)" % [who[0], dish, o["tier"]]
+    # khách mới bước vào: trượt từ dưới lên
+    card.modulate.a = 0.0
+    var t := card.create_tween()
+    t.tween_property(card, "modulate:a", 1.0, 0.25)
+
+func _thank(i: int) -> void:
+    var card := _cards[i]
+    card.pivot_offset = card.size / 2
+    var lbl := Label.new()
+    lbl.text = "Cảm ơn!"
+    lbl.add_theme_font_size_override("font_size", 14)
+    lbl.add_theme_color_override("font_color", OK_COLOR)
+    lbl.position = card.global_position + Vector2(card.size.x / 2 - 30, -6)
+    lbl.z_index = 50
+    get_tree().root.add_child(lbl)
+    var t := card.create_tween()
+    t.tween_property(card, "scale", Vector2.ONE * 1.12, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+    t.tween_property(card, "scale", Vector2.ONE, 0.12)
+    t.tween_property(card, "modulate:a", 0.0, 0.2)
+    var t2 := lbl.create_tween().set_parallel()
+    t2.tween_property(lbl, "position:y", lbl.position.y - 28, 0.6).set_ease(Tween.EASE_OUT)
+    t2.tween_property(lbl, "modulate:a", 0.0, 0.6).set_ease(Tween.EASE_IN)
+    t2.chain().tween_callback(lbl.queue_free)
