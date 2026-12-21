@@ -48,11 +48,11 @@ const AREAS := [
         {"name": "Cắm bù nhìn", "cost": 460},
         {"name": "Thả đàn vịt", "cost": 500}]},
     {"name": "Trường làng", "tasks": [
-        {"name": "Dọn sân trường", "cost": 520},
-        {"name": "Xây lớp học", "cost": 570},
-        {"name": "Lợp mái tôn đỏ", "cost": 620},
-        {"name": "Dựng cột cờ", "cost": 670},
-        {"name": "Trồng cây phượng", "cost": 720}]},
+        {"name": "Xây cổng trường", "cost": 520},
+        {"name": "Xây phòng đọc sách", "cost": 570},
+        {"name": "Xây dãy lớp học", "cost": 620},
+        {"name": "Kê ghế đá + tủ sách", "cost": 670},
+        {"name": "Làm sân chơi", "cost": 720}]},
     {"name": "Bãi biển", "tasks": [
         {"name": "Nhặt rác bãi cát", "cost": 740},
         {"name": "Cắm dù che nắng", "cost": 800},
@@ -558,6 +558,55 @@ class TownScene extends Control:
     var pan := Vector2.ZERO
     const ZOOM_MIN := 0.7
     const ZOOM_MAX := 2.6
+    ## Hình vẽ (ChatGPT) theo khu: [ảnh k, gx, gy, rộng (đơn vị ô), hiện từ done>=, ẩn khi done>=, là nền]
+    ## Ảnh: assets/town/k<khu>_<k>.png. Nền (sàn, ruộng) vẽ trước, đồ vật vẽ theo thứ tự xa -> gần.
+    const ART := {
+        0: [[1, 4.8, 3.6, 8.0, 0, 2, false], [2, 4.8, 3.6, 8.0, 2, 3, false], [3, 4.8, 3.6, 8.0, 3, 99, false],
+            [4, 2.2, 7.6, 4.2, 4, 99, false], [5, 7.6, 7.0, 4.2, 5, 99, false], [6, 4.2, 7.4, 4.6, 0, 1, false]],
+        1: [[6, 4.4, 4.8, 6.0, 0, 1, false], [1, 4.4, 5.6, 8.5, 1, 2, true], [2, 4.4, 5.6, 8.5, 2, 99, true],
+            [3, 7.4, 2.0, 4.0, 3, 99, false], [4, 1.6, 7.4, 3.6, 4, 99, false], [5, 7.8, 7.8, 4.6, 5, 99, false]],
+        2: [[6, 4.2, 5.0, 5.0, 0, 1, false], [1, 4.4, 5.4, 9.5, 1, 99, true], [2, 6.8, 3.2, 5.0, 2, 99, false],
+            [3, 2.4, 7.8, 4.8, 3, 99, false], [4, 1.2, 2.4, 3.8, 4, 99, false], [5, 7.8, 7.6, 4.0, 5, 99, false]],
+        3: [[6, 4.2, 5.0, 5.0, 0, 1, false], [1, 4.4, 5.8, 9.0, 1, 99, true], [2, 2.6, 3.0, 4.6, 2, 99, false],
+            [3, 6.6, 3.2, 4.6, 3, 99, false], [4, 3.0, 7.4, 3.8, 4, 99, false], [5, 7.6, 7.6, 4.6, 5, 99, false]],
+        4: [[6, 4.2, 5.0, 4.6, 0, 1, false], [1, 4.4, 5.8, 9.0, 1, 2, true], [2, 4.4, 5.8, 9.0, 2, 99, true],
+            [3, 7.2, 2.0, 3.6, 3, 99, false], [4, 4.4, 4.6, 2.2, 4, 99, false], [5, 2.0, 7.6, 3.8, 5, 99, false]],
+        5: [[7, 4.2, 7.4, 4.6, 0, 1, false], [3, 2.0, 7.8, 3.8, 1, 99, false], [2, 7.6, 5.6, 4.2, 2, 99, false],
+            [1, 4.6, 3.0, 7.0, 3, 99, false], [4, 5.2, 7.8, 3.2, 4, 99, false], [5, 1.2, 4.8, 2.8, 4, 99, false],
+            [6, 3.8, 6.0, 3.6, 5, 99, false]],
+    }
+    static var _tex := {}
+
+    func _art_tex(k: int) -> Texture2D:
+        var path := "res://assets/town/k%d_%d.png" % [area + 1, k]
+        if not _tex.has(path):
+            _tex[path] = load(path) if ResourceLoader.exists(path) else null
+        return _tex[path]
+
+    func _draw_art() -> void:
+        var list: Array = []
+        for it in ART[area]:
+            var e: Array = it
+            if done >= int(e[4]) and done < int(e[5]):
+                list.append(e)
+        list.sort_custom(func(x: Array, y: Array) -> bool:
+            if bool(x[6]) != bool(y[6]):
+                return bool(x[6])
+            return float(x[1]) + float(x[2]) < float(y[1]) + float(y[2]))
+        for e in list:
+            var tex := _art_tex(int(e[0]))
+            if tex == null:
+                continue
+            var wpx := float(e[3]) * _s * 1.15
+            var hpx := wpx * tex.get_height() / maxf(1.0, float(tex.get_width()))
+            var base := _iso(float(e[1]) + 0.7, float(e[2]) - 0.7)  # dời sang phải cho cân khu đất
+            # món vừa xây nảy nhẹ khi hiện ra
+            var bounce := 1.0
+            if pop > 0.0 and int(e[4]) == done and int(e[4]) > 0:
+                bounce = 1.0 + 0.12 * sin(pop * PI)
+            var sz := Vector2(wpx, hpx) * bounce
+            draw_texture_rect(tex, Rect2(base - Vector2(sz.x / 2.0, sz.y * 0.86), sz), false, _hl(int(e[4]) - 1))
+
     var _touches := {}
     var _pinch_d := 0.0
     var done := 0
@@ -726,15 +775,18 @@ class TownScene extends Control:
         _tile(-0.4, -0.4, 8.8, 8.8, Color("#c9a86a"))
         _quad(_iso(-0.4, 8.4), _iso(8.4, 8.4), _iso(8.4, 8.4, -0.35), _iso(-0.4, 8.4, -0.35), Color("#8f6a3a"))
         _quad(_iso(8.4, -0.4), _iso(8.4, 8.4), _iso(8.4, 8.4, -0.35), _iso(8.4, -0.4, -0.35), Color("#a57c46"))
-        match area:
-            0: _area_quan()
-            1: _area_vuon()
-            2: _area_ben()
-            3: _area_cho()
-            4: _area_ruong()
-            5: _area_truong()
-            6: _area_bien()
-            _: _area_dinh()
+        if ART.has(area) and ResourceLoader.exists("res://assets/town/k%d_1.png" % (area + 1)):
+            _draw_art()
+        else:
+            match area:
+                0: _area_quan()
+                1: _area_vuon()
+                2: _area_ben()
+                3: _area_cho()
+                4: _area_ruong()
+                5: _area_truong()
+                6: _area_bien()
+                _: _area_dinh()
         if pop > 0.0:
             var p := _iso(3.5, 3.5, 1.5)
             for i in 10:

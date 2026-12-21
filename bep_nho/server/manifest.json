@@ -1,7 +1,7 @@
 {
-    "version_code":  18,
-    "version_name":  "0.6.2",
+    "version_code":  19,
+    "version_name":  "0.6.3",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "077a920160bf2fbbba38ba13b31fef854b00593293a4ad6453443d001e2e1be1",
-    "notes":  "Màn mở đầu + thanh tải; hoạt cảnh xây dựng (vật liệu bay vào, giàn giáo, búa gõ, bụi, sao lấp lánh)."
+    "sha256":  "3ce8de6819b1baa3d6420f3aedd9bcf047363c8f58ec121478118d06ecfe6ad9",
+    "notes":  "Ảnh intro gia đình nấu ăn; 6 khu xây dựng vẽ mới đẹp (quán cơm, vườn, bến sông, chợ, ruộng, trường)."
 }

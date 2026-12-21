@@ -6,7 +6,7 @@ Game ghép món nấu ăn cho Android, làm bằng Godot 4.8 (GDScript), kèm m�
 - **Trang tải:** https://addboss90.github.io/bep-nho/
 
 ## Cài lên điện thoại
-1. Tải file `BepNho-0.6.2.apk` trên điện thoại Android.
+1. Tải file `BepNho-0.6.3.apk` trên điện thoại Android.
 2. Mở file, cho phép "Cài ứng dụng từ nguồn này", chọn Cài đặt.
 3. Nếu Play Protect cảnh báo (bản thử, chưa lên cửa hàng) chọn "Vẫn cài đặt".
 
