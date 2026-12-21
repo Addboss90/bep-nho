@@ -112,6 +112,13 @@ def validate_state(state):
     fog = state.get("fog", [0] * 49)
     if not isinstance(fog, list) or len(fog) != 49 or any(not isinstance(f, int) or isinstance(f, bool) or not 0 <= f <= 999 for f in fog):
         return "invalid fog"
+    for key, limit in (("stack", 64), ("storage", 12)):
+        items = state.get(key, [])
+        if not isinstance(items, list) or len(items) > limit:
+            return "invalid " + key
+        for it in items:
+            if not isinstance(it, list) or len(it) != 2 or any(not isinstance(v, int) or isinstance(v, bool) for v in it) or not 0 <= it[0] <= 6 or not 1 <= it[1] <= 7:
+                return "invalid " + key
     return None
 
 

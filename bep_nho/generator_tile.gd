@@ -127,7 +127,7 @@ func tap(cell: int, board: Array, energy: int) -> Dictionary:
     if int(g["charges"]) <= 0:
         return {"ok": false, "reason": "Máy đang nghỉ, còn %s." % _fmt_time(seconds_left(cell))}
     if energy <= 0:
-        return {"ok": false, "reason": "Hết năng lượng rồi, chờ hồi hoặc mở quà nhé!"}
+        return {"ok": false, "reason": "Hết năng lượng rồi, chờ hồi hoặc bấm CHỒNG để bóc lột nhé!"}
     var slot := nearest_empty(board, cell)
     if slot < 0:
         return {"ok": false, "reason": "Bàn đầy, hãy ghép, giao hoặc bán bớt món."}

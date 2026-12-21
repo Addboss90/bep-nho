@@ -91,7 +91,7 @@ func claim(pack_id: String) -> bool:
         _pending[grant_id] = pack
         if not _write_pending():
             _pending.clear()
-            _status.text = "Không lưu được mã nhận quà; thử lại nhé."
+            _status.text = "Không lưu được, thử lại nhé."
             return false
     var body := JSON.stringify({"client_id": _client_id, "pack": pack["id"], "grant_id": grant_id})
     var err := _http.request(SERVER_URL + "/api/v1/shop/claim", PackedStringArray(["Content-Type: application/json"]),
@@ -101,7 +101,7 @@ func claim(pack_id: String) -> bool:
         return false
     _busy = true
     _set_buttons(false)
-    _status.text = "Đang nhận quà..."
+    _status.text = "Đang bóc lột chồng..."
     return true
 
 func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:

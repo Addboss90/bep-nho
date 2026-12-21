@@ -36,7 +36,17 @@ var _finger: Label
 var _skip: Button
 var _next: Button
 
+var _saying := false
+var _say_target: Control = null
+
 func _on_next() -> void:
+    if _saying:
+        _saying = false
+        _root.visible = false
+        _skip.visible = true
+        if _bob:
+            _bob.kill()
+        return
     if is_active():
         notify(String(STEPS[_step]["id"]))
 var _bob: Tween
@@ -168,14 +178,33 @@ func _show_step() -> void:
     _place.call_deferred()
 
 func _process(_d: float) -> void:
-    if is_active() and _root.visible:
+    if _saying and _root.visible:
+        _place_at(_say_target)
+    elif is_active() and _root.visible:
         _place()
 
 ## Đặt ngón tay ngay dưới mục tiêu, bong bóng phía trên/dưới tuỳ chỗ trống.
 func _place() -> void:
     if not is_active():
         return
-    var t: Variant = _targets.get(STEPS[_step]["id"])
+    _place_at(_targets.get(STEPS[_step]["id"]))
+
+## Nhi Anh nói 1 câu ngoài hướng dẫn chính (vd. có quà chờ). Bấm "Tiếp" để tắt.
+func say(text: String, target: Control = null) -> void:
+    if is_active():
+        return
+    _saying = true
+    _say_target = target
+    _text.text = text
+    _next.visible = true
+    _skip.visible = false
+    _finger.visible = target != null
+    _root.visible = true
+    if _bob:
+        _bob.kill()
+    _place_at.call_deferred(target)
+
+func _place_at(t: Variant) -> void:
     var vp := _root.get_viewport_rect().size
     var r := Rect2(vp / 2.0, Vector2.ZERO)
     if t is Control and is_instance_valid(t) and t.is_inside_tree():
@@ -190,7 +219,11 @@ func _place() -> void:
         _bob.tween_property(_finger, "position:y", finger_pos.y, 0.4).set_trans(Tween.TRANS_SINE)
     else:
         _finger.position.x = finger_pos.x
-    var bsize := _bubble.get_combined_minimum_size()
+    _bubble.reset_size()
+    var bsize := _bubble.size
+    if bsize.x > vp.x - 16:
+        _bubble.size.x = vp.x - 16
+        bsize = _bubble.size
     var by := r.position.y - bsize.y - 12
     if by < 10:
         by = minf(r.end.y + 56, vp.y - bsize.y - 10)

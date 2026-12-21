@@ -12,6 +12,7 @@ signal task_completed(energy_reward: int, area_finished: bool)
 signal shop_pressed
 signal opened
 signal wheel_pressed
+signal update_pressed
 signal settings_pressed
 
 const ENERGY_REWARD := 15
@@ -53,6 +54,7 @@ var _energy_lbl: Label
 var _coin_lbl: Label
 var _gem_lbl: Label
 var _wheel_b: Button
+var _upd_b: Button
 var _tick := 0.0
 var _area_lbl: Label
 var _task_bar: ProgressBar
@@ -358,7 +360,7 @@ func _open_dialog() -> void:
     _dlg_preview.focus = done
     _dlg_preview.queue_redraw()
     _dlg_name.text = "Hãy bắt đầu: %s!" % t["name"]
-    _dlg_reward.text = "⚡ +%d năng lượng" % ENERGY_REWARD + ("  ·  🎁 Rương quà" if done == 4 else "")
+    _dlg_reward.text = "⚡ +%d năng lượng" % ENERGY_REWARD + ("  ·  Rương thưởng" if done == 4 else "")
     _dlg_bar.value = done
     _dlg_bar_lbl.text = "%d/5 → Rương" % done
     _dlg_btn.text = "Bắt đầu  ·  %d xu" % int(t["cost"])
@@ -395,6 +397,25 @@ func _do_build() -> void:
     else:
         refresh()
     task_completed.emit(ENERGY_REWARD, finished)
+
+
+## Có bản mới: hiện nút cam dưới tên khu (bấm -> main tự tải trong game).
+func set_update(version_name: String) -> void:
+    if _root == null:
+        return
+    if _upd_b == null:
+        _upd_b = _btn("", Color("#ff7a3d"), Color.WHITE)
+        _upd_b.custom_minimum_size = Vector2(0, 44)
+        _upd_b.add_theme_font_size_override("font_size", 15)
+        _upd_b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+        _upd_b.offset_top = 104
+        _upd_b.offset_bottom = 148
+        _upd_b.offset_left = -130
+        _upd_b.offset_right = 130
+        _upd_b.pressed.connect(func() -> void: update_pressed.emit())
+        _root.add_child(_upd_b)
+    _upd_b.text = "Có bản mới %s · Cập nhật" % version_name
+    _upd_b.visible = true
 
 
 func _process(d: float) -> void:

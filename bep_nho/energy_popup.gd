@@ -63,7 +63,7 @@ func _init() -> void:
     _body.add_theme_font_size_override("font_size", 15)
     _body.add_theme_color_override("font_color", Color("#e8e0f5"))
     col.add_child(_body)
-    var gift := _button("🎁  MỞ QUÀ", Color("#f1b85b"), Color("#2b2208"))
+    var gift := _button("BÓC LỘT CHỒNG", Color("#7ec8f0"), Color("#10283a"))
     gift.pressed.connect(func(): close(); gift_pressed.emit())
     col.add_child(gift)
     var wait := _button("Chờ hồi · ghép món trên bàn", Color("#3c4f66"), Color("#e8f1f8"))

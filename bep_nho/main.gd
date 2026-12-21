@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 14
+const CURRENT_VERSION_CODE := 15
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -63,9 +63,17 @@ var home_button: Button
 ## Thùng / ô kính che bàn (kiểu game gốc, acc2 21/12): 0 mở, 1 ô kính (thấy món, ghép món giống hệt vào để mở),
 ## 2 thùng thường (thành ô kính khi ô bên cạnh mở), >=3 thùng có số = mở khi bếp đạt cấp đó.
 var fog: Array[int] = []
+## Đống quà chờ (món từ phần thưởng lên cấp) + kho 12 ô (acc2 21/12, kiểu game gốc). Mỗi phần tử [kind, tier].
+var reward_stack: Array = []
+var storage: Array = []
+var stack_button: Button
+var storage_button: Button
+var storage_ui: CanvasLayer
+const STORAGE_SLOTS := 12
+const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.5.8"
+const VERSION_NAME := "0.5.9"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -104,9 +112,13 @@ func _ready() -> void:
     hint = preload("res://hint_fx.gd").new()
     add_child(hint)
     hint.setup(self)
-    chest = preload("res://chest_reward.gd").new()
+    chest = preload("res://levelup_fx.gd").new()   # màn "Cấp độ mới" + "Phần thưởng" kiểu game gốc
     add_child(chest)
+    chest.setup(Callable(self, "_food_texture_at"))
     chest.rewards_claimed.connect(_on_chest_claimed)
+    storage_ui = preload("res://storage.gd").new()
+    add_child(storage_ui)
+    storage_ui.setup(self)
     _setup_network()
     _restore_module_state(_pending_state)
     var waiting_for_generator := _ensure_generators()
@@ -125,6 +137,7 @@ func _ready() -> void:
     town.cook_pressed.connect(_on_town_cook)
     town.shop_pressed.connect(func() -> void: shop.open())
     town.task_completed.connect(_on_town_task)
+    town.update_pressed.connect(_on_update_button_pressed)
     town.opened.connect(func() -> void:
         if tut != null:
             tut.notify("home"))
@@ -274,7 +287,7 @@ func _update_energy_label() -> void:
     if energy_label == null:
         return
     if energy >= MAX_ENERGY:
-        energy_label.text = ("⚡ %d" % energy) if energy <= MAX_ENERGY else ("⚡ %d (+quà)" % energy)
+        energy_label.text = "⚡ %d" % energy
     else:
         var left := int(ceil(ENERGY_REGEN_SECONDS - energy_progress))
         energy_label.text = "⚡ %d · %d:%02d" % [energy, int(left / 60.0), left % 60]
@@ -290,6 +303,60 @@ func _item_info(index: int) -> String:
         s += " · cấp cao nhất!"
     return s
 
+func _on_stack_pressed() -> void:
+    if reward_stack.is_empty():
+        return
+    var slot: int = gens.nearest_empty(board, 24)
+    if slot < 0:
+        sfx.play("error")
+        status_label.text = "Bàn hết chỗ trống rồi mẹ ơi! Bán bớt hoặc cất vào KHO nha."
+        return
+    var it: Array = reward_stack.pop_front()
+    board[slot] = int(it[1])
+    board_kinds[slot] = int(it[0])
+    fx.spawn_pop(cells[slot], Chains.icon(int(it[0]), int(it[1])))
+    sfx.play("spawn")
+    status_label.text = "Lấy thưởng: %s (cấp %d)." % [Chains.name_of(int(it[0]), int(it[1])), int(it[1])]
+    _refresh()
+    _save_game()
+
+func _storage_can_drop(_pos: Vector2, data: Variant) -> bool:
+    if not (data is Dictionary and data.has("from")):
+        return false
+    var s := int(data["from"])
+    return s >= 0 and s < CELL_COUNT and board[s] > 0 and not is_locked(s) and not gens.is_generator(s) and storage.size() < STORAGE_SLOTS
+
+func _storage_drop(_pos: Vector2, data: Variant) -> void:
+    if not _storage_can_drop(_pos, data):
+        return
+    var s := int(data["from"])
+    storage.append([board_kinds[s], board[s]])
+    board[s] = 0
+    board_kinds[s] = -1
+    selected = -1
+    fx.dropped()
+    sfx.play("drop")
+    status_label.text = "Đã cất vào kho (%d/%d)." % [storage.size(), STORAGE_SLOTS]
+    _refresh()
+    _save_game()
+
+## storage.gd gọi khi chạm món trong kho.
+func take_from_storage(i: int) -> bool:
+    if i < 0 or i >= storage.size():
+        return false
+    var slot: int = gens.nearest_empty(board, 24)
+    if slot < 0:
+        return false
+    var it: Array = storage[i]
+    storage.remove_at(i)
+    board[slot] = int(it[1])
+    board_kinds[slot] = int(it[0])
+    fx.spawn_pop(cells[slot], Chains.icon(int(it[0]), int(it[1])))
+    sfx.play("spawn")
+    _refresh()
+    _save_game()
+    return true
+
 ## town.gd gọi khi bấm "Bắt đầu" xây: đủ xu thì trừ và trả true.
 func spend_coins(cost: int) -> bool:
     if cost < 0 or coins < cost:
@@ -304,9 +371,7 @@ func _on_town_task(energy_reward: int, area_finished: bool) -> void:
     if area_finished:
         gems = clampi(gems + 20, 0, COIN_CAP)
     if area_finished and chest != null:
-        chest.open(kitchen_level + 1)
-        if chest.is_open():
-            chest._title.text = "XÂY XONG KHU! RƯƠNG QUÀ CHO MẸ"
+        chest.open(kitchen_level + 1, "Xây xong khu!")
     tut.notify("build")
     _refresh()
     _save_game()
@@ -379,6 +444,8 @@ func _on_update_available(version_code: int, version_name: String, apk_url: Stri
     update_button.text = "CẬP NHẬT " + version_name
     update_button.disabled = false
     status_label.text = "Có bản mới %s (mã %d). %s" % [version_name, version_code, notes]
+    if town != null:
+        town.set_update(version_name)
 
 func _on_update_current(version_name: String) -> void:
     update_apk_url = ""
@@ -433,7 +500,7 @@ func _on_shop_granted(grant_id: String, energy_add: int, coins_add: int) -> void
     if _shop_applied_grants.size() > 32:
         _shop_applied_grants.pop_front()
     sfx.play("gift")
-    status_label.text = "Nhận quà: +%d năng lượng, +%d xu." % [energy_add, coins_add]
+    status_label.text = "Bóc lột chồng: +%d năng lượng, +%d xu." % [energy_add, coins_add]
     _refresh()
     if _save_game():
         shop.acknowledge_grant(grant_id)
@@ -494,9 +561,13 @@ func _build_ui() -> void:
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     title_row.add_child(title)
-    var spacer := Control.new()
-    spacer.custom_minimum_size = Vector2(118, 0)
-    title_row.add_child(spacer)
+    stack_button = _button("", Color("#ffd23f"), Color("#5a3410"))
+    stack_button.custom_minimum_size = Vector2(118, 40)
+    stack_button.expand_icon = true
+    stack_button.add_theme_constant_override("icon_max_width", 30)
+    stack_button.add_theme_font_size_override("font_size", 14)
+    stack_button.pressed.connect(_on_stack_pressed)
+    title_row.add_child(stack_button)
 
     var stats := HBoxContainer.new()
     stats.add_theme_constant_override("separation", 6)
@@ -578,7 +649,20 @@ func _build_ui() -> void:
     serve_button = _button("GIAO MÓN ĐANG CHỌN", Color("#536e85"), Color("#fff4dc"))
     serve_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     serve_button.pressed.connect(_on_serve_pressed)
+    serve_button.visible = false   # đã có nút ✓ Giao trên thẻ khách
     bottom.add_child(serve_button)
+    storage_button = _button("KHO 0/12", Color("#ff9f43"), Color("#3b2005"))
+    storage_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    storage_button.add_theme_font_size_override("font_size", 15)
+    storage_button.pressed.connect(func() -> void: storage_ui.open())
+    storage_button.set_drag_forwarding(Callable(), Callable(self, "_storage_can_drop"), Callable(self, "_storage_drop"))
+    bottom.add_child(storage_button)
+    bottom.move_child(storage_button, 0)
+    var hammer := _button("🔨 NHÀ HÀNG", Color("#2fb3c0"), Color.WHITE)
+    hammer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    hammer.add_theme_font_size_override("font_size", 15)
+    hammer.pressed.connect(_on_home_pressed)
+    bottom.add_child(hammer)
     update_button = _button("CẬP NHẬT", Color("#426d80"), Color("#fff4dc"))
     update_button.custom_minimum_size.x = 92
     update_button.add_theme_font_size_override("font_size", 13)
@@ -620,9 +704,17 @@ func _panel(color: Color, radius: int) -> StyleBoxFlat:
     return style
 
 func _refresh() -> void:
-    energy_label.text = ("⚡ %d" % energy) if energy <= MAX_ENERGY else ("⚡ %d (+quà)" % energy)
+    energy_label.text = "⚡ %d" % energy
     coin_label.text = "%d xu" % coins
     _update_energy_label()
+    if stack_button != null:
+        stack_button.text = ("THƯỞNG x%d" % reward_stack.size()) if not reward_stack.is_empty() else "Chưa có thưởng"
+        stack_button.icon = Chains.icon(int(reward_stack[0][0]), int(reward_stack[0][1])) if not reward_stack.is_empty() else null
+        stack_button.disabled = reward_stack.is_empty()
+    if storage_button != null:
+        storage_button.text = "KHO %d/%d" % [storage.size(), STORAGE_SLOTS]
+    if storage_ui != null:
+        storage_ui.refresh()
     if town != null:
         town.refresh()
     level_bar.set_progress(kitchen_level, orders_on_level, ORDERS_PER_LEVEL)
@@ -890,7 +982,7 @@ func _on_order_delivered(source: int, _reward: int) -> void:
     if orders_on_level >= ORDERS_PER_LEVEL:
         kitchen_level += 1
         orders_on_level = 0
-        status_label.text = "Lên cấp bếp %d! Mở rương quà nhé." % kitchen_level
+        status_label.text = "Lên cấp bếp %d!" % kitchen_level
         if _fog_level_unlock() > 0:
             status_label.text += " Thùng số %d đã mở thành ô kính!" % kitchen_level
         chest.open(kitchen_level)
@@ -929,19 +1021,20 @@ func _on_chest_claimed(r: Dictionary) -> void:
     _add_coins(int(r["coins"]))
     energy = mini(energy + int(r["energy"]), ENERGY_CAP)
     var waiting_for_generator := _ensure_generators()
+    # món quà vào "đống quà chờ" (kiểu game gốc): mẹ chạm đống quà để đặt từng món lên bàn
     for it in r["items"]:
-        var slot: int = gens.nearest_empty(board, 24)
-        if slot >= 0:
-            board[slot] = int(it["tier"])
-            board_kinds[slot] = int(it["kind"])
-            fx.spawn_pop(cells[slot], Chains.icon(int(it["kind"]), int(it["tier"])))
-        else:
-            _add_coins(Chains.sell_value(int(it["kind"]), int(it["tier"])) * 2)
+        if reward_stack.size() < 64:
+            reward_stack.append([int(it["kind"]), int(it["tier"])])
     sfx.play("gift")
+    if not r["items"].is_empty() and not FileAccess.file_exists(STACK_HINT_PATH) and tut != null:
+        var hf := FileAccess.open(STACK_HINT_PATH, FileAccess.WRITE)
+        if hf != null:
+            hf.store_string("1")
+        tut.say("Mẹ ơi có phần thưởng rồi nè! Mẹ bấm vào nút THƯỞNG để lấy từng món ra bàn nha!", stack_button)
     var opened := []
     for k in r["unlocked"]:
         opened.append(Chains.chain_name(int(k)))
-    status_label.text = "Nhận quà cấp %d!%s" % [int(r["level"]), (" Mở chuỗi " + ", ".join(opened) + " và máy mới.") if not opened.is_empty() else ""]
+    status_label.text = "Nhận thưởng cấp %d!%s" % [int(r["level"]), (" Mở chuỗi " + ", ".join(opened) + " và máy mới.") if not opened.is_empty() else ""]
     if waiting_for_generator:
         status_label.text += " Dọn 1 ô để đặt máy mới."
     _refresh()
@@ -966,6 +1059,8 @@ func _game_state() -> Dictionary:
             "shop_applied_grants": _shop_applied_grants, "gems": gems, "spin_next": spin_next}
     if fog.size() == CELL_COUNT:
         state["fog"] = fog
+    state["stack"] = reward_stack
+    state["storage"] = storage
     if orders != null:
         state["orders"] = orders.get_state()
     if chest != null:
@@ -1046,6 +1141,14 @@ func _apply_game_state(data: Dictionary) -> bool:
     gens.set_state(data.get("generators"))
     gems = clampi(int(data.get("gems", gems)), 0, COIN_CAP)
     spin_next = maxi(0, int(data.get("spin_next", spin_next)))
+    for key in ["stack", "storage"]:
+        var arr: Variant = data.get(key, null)
+        if arr is Array:
+            var dst: Array = reward_stack if key == "stack" else storage
+            dst.clear()
+            for it in arr:
+                if it is Array and (it as Array).size() == 2 and dst.size() < (64 if key == "stack" else STORAGE_SLOTS):
+                    dst.append([clampi(int(it[0]), 0, Chains.chain_count() - 1), clampi(int(it[1]), 1, 7)])
     var saved_fog: Variant = data.get("fog", null)
     if saved_fog is Array and (saved_fog as Array).size() == CELL_COUNT:
         fog.resize(CELL_COUNT)
