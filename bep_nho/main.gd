@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 19
+const CURRENT_VERSION_CODE := 20
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -74,7 +74,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.6.3"
+const VERSION_NAME := "0.6.4"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -989,6 +989,9 @@ func _on_order_delivered(source: int, _reward: int) -> void:
         if _fog_level_unlock() > 0:
             status_label.text += " Thùng số %d đã mở thành ô kính!" % kitchen_level
         chest.open(kitchen_level)
+        sfx.play("levelup")
+        if orders != null:
+            orders.celebrate()
     else:
         status_label.text = "Giao %s thành công! +%d xu." % [Chains.name_of(kind, tier), reward]
     var waiting_for_generator := _ensure_generators()

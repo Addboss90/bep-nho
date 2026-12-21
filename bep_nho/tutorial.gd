@@ -83,6 +83,7 @@ func _init() -> void:
     face.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
     face.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_child(face)
+    preload("res://avatar_fx.gd").attach(face)   # Nhi Anh nhún + chớp mắt
     var col := VBoxContainer.new()
     col.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_child(col)

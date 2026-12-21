@@ -30,6 +30,10 @@ func _ready() -> void:
     _streams["coin"] = _tone([[1046.0, 1046.0, 0.06, "soft", 0.42], [1568.0, 1568.0, 0.18, "soft", 0.38]])
     _streams["spawn"] = _tone([[300.0, 620.0, 0.09, "sine", 0.45]])
     _streams["error"] = _tone([[220.0, 165.0, 0.16, "soft", 0.5]])
+    # lên cấp: hợp âm rải đi lên kiểu kèn chúc mừng (C-E-G-C, giữ nốt cao, rồi lấp lánh). Đổi nốt/thời gian ở đây.
+    _streams["levelup"] = _tone([[523.0, 523.0, 0.09, "soft", 0.5], [659.0, 659.0, 0.09, "soft", 0.5], [784.0, 784.0, 0.09, "soft", 0.5],
+        [1046.0, 1046.0, 0.12, "soft", 0.55], [784.0, 784.0, 0.07, "soft", 0.45], [1046.0, 1046.0, 0.07, "soft", 0.5],
+        [1318.0, 1318.0, 0.42, "soft", 0.55], [2093.0, 2637.0, 0.16, "sine", 0.25]])
     _streams["gift"] = _tone([[523.0, 523.0, 0.08, "sine", 0.5], [784.0, 784.0, 0.08, "sine", 0.5], [1046.0, 1046.0, 0.08, "sine", 0.5], [1568.0, 1568.0, 0.22, "sine", 0.5]])
 
 func play(name: String) -> void:
@@ -39,7 +43,7 @@ func play(name: String) -> void:
         p.stream = _streams[name]
         p.play()
     if haptics and OS.has_feature("mobile"):
-        var ms: int = {"merge": 35, "coin": 25, "error": 60, "gift": 50}.get(name, 0)
+        var ms: int = {"merge": 35, "coin": 25, "error": 60, "gift": 50, "levelup": 90}.get(name, 0)
         if ms > 0:
             Input.vibrate_handheld(ms)
 

@@ -72,7 +72,11 @@ func close() -> void:
     _root.visible = false
 
 ## Gửi yêu cầu nhận gói (gọi từ nút). Trả false nếu đang bận / thiếu client_id.
+var _chong_fx: Control
+
 func claim(pack_id: String) -> bool:
+    if _chong_fx != null:
+        _chong_fx.call("cry")   # chồng khóc mỗi lần bị bóc lột (bấm liên tục thì chạy lại)
     if not _tls_ready:
         _status.text = "Thiếu chứng chỉ máy chủ"
         update_failed.emit("Thiếu chứng chỉ máy chủ")
@@ -208,6 +212,7 @@ func _build() -> void:
     av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     box.add_child(av)
+    _chong_fx = preload("res://avatar_fx.gd").attach(av)   # nhún/chớp; bóc lột -> khóc
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     title.add_theme_font_size_override("font_size", 22)
     title.add_theme_color_override("font_color", Color("#ffe4a3"))

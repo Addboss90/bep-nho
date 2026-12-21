@@ -14,6 +14,15 @@ extends PanelContainer
 signal order_delivered(source_cell: int, reward: int)
 
 const SLOTS := 3
+var _avfx: Array = []
+
+## Lên cấp: mọi khách đang chờ cười tươi + vệt sáng quanh ảnh.
+func celebrate() -> void:
+    for fx in _avfx:
+        if is_instance_valid(fx):
+            fx.call("level_up")
+    _avfx = _avfx.filter(func(x: Variant) -> bool: return is_instance_valid(x))
+
 const CUSTOMERS := [
     ["Bé Na", Color("#f29bb2")], ["Ông Tư", Color("#8fb3d9")], ["Cô Mai", Color("#f2c46d")],
     ["Chú Bảy", Color("#8fd19e")], ["Bà Ba", Color("#c9a3e6")], ["Anh Khoa", Color("#f0a070")],
@@ -253,6 +262,7 @@ func _redraw(i: int) -> void:
         av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
         av.mouse_filter = Control.MOUSE_FILTER_IGNORE
         box.add_child(av)
+        _avfx.append(preload("res://avatar_fx.gd").attach(av))
     else:
         var face := Label.new()
         face.text = String(who[0]).substr(String(who[0]).rfind(" ") + 1, 1)
