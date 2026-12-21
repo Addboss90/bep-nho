@@ -26,7 +26,7 @@ const CUSTOMERS := [
     ["Anh 7", Color("#a0d8b0")], ["Bảo Long", Color("#ffe08a")], ["Anh Lộc", Color("#e0c8a8")],
     ["Anh Sen", Color("#c0e0c0")], ["Chuột", Color("#d8dce8")], ["Bơ", Color("#fff0c0")],
     ["Gạo", Color("#e6eef5")], ["Mì", Color("#ffd8b0")], ["Mi Mi", Color("#f5e0e8")],
-    ["Mây Mây", Color("#dfe7ef")], ["Gấu", Color("#e8d2b8")], ["Vằn", Color("#f0e0c0")],
+    ["Mây Mây", Color("#dfe7ef")], ["Gấu", Color("#e8d2b8")], ["Vằn", Color("#f0e0c0")], ["Xoài", Color("#fff2b0")], ["Bò", Color("#eae4dc")],
 ]
 const OK_COLOR := Color("#8dffb0")
 ## 21/12 tối: chủ bỏ 6 khách cũ (0..5). Giữ chỗ trong mảng để số "who" của bản lưu không lệch;
@@ -242,6 +242,8 @@ func _redraw(i: int) -> void:
     # mặt khách: ảnh đại diện tự vẽ phong cách người Việt (assets/customers/<số>.svg, acc2 21/12);
     # thiếu ảnh thì quay về hình tròn màu + chữ cái đầu.
     var av_path := "res://assets/customers/%d.svg" % int(o["who"])
+    if ResourceLoader.exists(av_path.replace(".svg", ".png")):
+        av_path = av_path.replace(".svg", ".png")   # ảnh vẽ mới (ve_tranh) ưu tiên
     if ResourceLoader.exists(av_path):
         var av := TextureRect.new()
         av.texture = load(av_path)

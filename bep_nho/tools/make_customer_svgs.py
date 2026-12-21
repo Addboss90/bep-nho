@@ -170,14 +170,16 @@ more = {
     22: person("#ffe08a", "#f2a20c", "round", BROWN, mouth="open"),                                                              # Bảo Long
     23: person("#e0c8a8", "#7d5a3c", "short", hair_black, beard=True),                                                           # Anh Lộc
     24: person("#c0e0c0", "#4e8f5e", "wavy", BROWN),                                                                              # Anh Sen
-    25: animal("#d8dce8", "mouse", "#9aa0ad", "#f4b6c4"),                                                                         # Chuột
-    26: animal("#fff0c0", "dog", "#e8b860", "#b8863a"),                                                                           # Bơ
-    27: animal("#e6eef5", "cat", "#fbfbfb", "#f6c0cc", belly="#ffffff"),                                                         # Gạo
-    28: animal("#ffd8b0", "dog", "#e9893c", "#c76a26"),                                                                           # Mì
+    25: animal("#d8dce8", "cat", "#f2f2f2", "#f4b6c4", stripe="#8e949e", belly="#ffffff"),                                                                         # Chuột
+    26: animal("#fff0c0", "cat", "#fafafa", "#f6c0cc", stripe="#a0a6b0", belly="#ffffff"),                                                                           # Bơ
+    27: animal("#e6eef5", "cat", "#b8bcc4", "#f6c0cc", stripe="#7d838e", belly="#ffffff"),                                                         # Gạo
+    28: animal("#ffd8b0", "cat", "#26262a", "#e8a0b0", belly="#26262a"),                                                                           # Mì
     29: animal("#f5e0e8", "cat", "#f5f0e8", "#f2a65a", stripe="#3a302a"),                                                        # Mi Mi
-    30: animal("#dfe7ef", "cat", "#b8c2cc", "#f6c0cc", belly="#eef2f6"),                                                         # Mây Mây
-    31: animal("#e8d2b8", "bear", "#8a5a36", "#c99a6a", belly="#d8b48a"),                                                        # Gấu
-    32: animal("#f0e0c0", "cat", "#e0a050", "#f6c0cc", stripe="#9a5a1a", belly="#fff3dc"),                                      # Vằn
+    30: animal("#dfe7ef", "cat", "#26262a", "#e8a0b0", belly="#ffffff"),                                                         # Mây Mây
+    31: animal("#e8d2b8", "cat", "#7a5232", "#f6c0cc", belly="#c9a27a"),                                                        # Gấu
+    32: animal("#f0e0c0", "cat", "#f2c040", "#f6c0cc", stripe="#c8901a", belly="#fff3dc"),                                      # Vằn
+    33: animal("#fff2b0", "cat", "#c4c8cf", "#f6c0cc", stripe="#80868f", belly="#ffffff"),                                                        # Xoài
+    34: animal("#eae4dc", "cat", "#f8f4ee", "#f6c0cc", stripe="#3a302a", belly="#ffffff"),                                      # Bò (trắng đốm đen)
 }
 for i, s in more.items():
     (OUT / f"{i}.svg").write_text(s, encoding="utf-8")

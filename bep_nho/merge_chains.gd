@@ -73,6 +73,8 @@ static func icon(kind: int, tier: int) -> Texture2D:
         return _icon_cache[key]
     var tex: Texture2D = null
     var path := icon_path(kind, tier)
+    if path != "" and ResourceLoader.exists(path.replace(".svg", ".png")):
+        path = path.replace(".svg", ".png")   # hình vẽ mới (ve_tranh) ưu tiên hơn svg cũ
     if path != "" and ResourceLoader.exists(path):
         tex = load(path) as Texture2D
     if tex == null and kind >= 0 and kind < FALLBACK_ICONS.size() and ResourceLoader.exists(FALLBACK_ICONS[kind]):

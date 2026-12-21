@@ -1,7 +1,7 @@
 {
-    "version_code":  16,
-    "version_name":  "0.6.0",
+    "version_code":  17,
+    "version_name":  "0.6.1",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "98fa6d870dfeab92990d177963a7d6da4396c3c7aa84d7dce0f77629a8c51354",
-    "notes":  "Khu nhà hàng phóng to/thu nhỏ (chụm 2 ngón) và kéo xem; thêm 4 khu mới: Ruộng lúa, Trường làng, Bãi biển, Đình làng (tổng 8 khu)."
+    "sha256":  "22c28628e1c7d46476089f7e6714aa3f7e473d0a3e0d8699dca07cad04b50dec",
+    "notes":  "Hình vẽ mới: món cà rốt, bánh mì, trứng, cà chua; 18 khách mới (9 người + Anh Sen + 8 mèo). Thêm 2 mèo Xoài, Bò."
 }
