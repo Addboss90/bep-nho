@@ -16,9 +16,9 @@ const SERVER_URL := "https://116.118.3.75:8301"
 const TLS_CERT_PATH := "res://server_cert.pem"
 const PENDING_PATH := "user://bep_nho_shop_pending.json"
 const PACKS := [
-    {"id": "energy_100", "title": "100 năng lượng", "energy": 100, "coins": 0, "color": Color("#f1b85b")},
-    {"id": "energy_200", "title": "200 năng lượng", "energy": 200, "coins": 0, "color": Color("#f08a5d")},
-    {"id": "coins_500", "title": "500 xu", "energy": 0, "coins": 500, "color": Color("#8fd19e")},
+    {"id": "energy_100", "title": "100 năng lượng", "label": "Bóc lột chồng 100 năng lượng", "energy": 100, "coins": 0, "color": Color("#f1b85b")},
+    {"id": "energy_200", "title": "200 năng lượng", "label": "Bóc lột chồng 200 năng lượng", "energy": 200, "coins": 0, "color": Color("#f08a5d")},
+    {"id": "coins_500", "title": "500 xu", "label": "Bóc lột chồng 500 xu", "energy": 0, "coins": 500, "color": Color("#8fd19e")},
 ]
 
 var _client_id := ""
@@ -61,7 +61,7 @@ func setup(client_id: String) -> void:
         call_deferred("_retry_pending")
 
 func open() -> void:
-    _status.text = "Quà tặng miễn phí · chọn một gói" if _tls_ready else "Thiếu chứng chỉ máy chủ"
+    _status.text = "Miễn phí · chồng lo hết, chọn một gói" if _tls_ready else "Thiếu chứng chỉ máy chủ"
     _root.visible = true
     var panel: Control = _root.get_child(1)
     panel.pivot_offset = panel.size / 2
@@ -122,7 +122,7 @@ func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
     var e := int(data.get("energy_add", pack["energy"]))
     var c := int(data.get("coins_add", pack["coins"]))
     granted.emit(gid, e, c)
-    _status.text = "Đã nhận %s!" % pack["title"]
+    _status.text = "Đã bóc lột chồng %s!" % pack["title"]
     _pop_label("+" + pack["title"])
 
 ## Chỉ xoá grant sau khi main đã lưu phần thưởng và grant_id trong save game.
@@ -199,14 +199,22 @@ func _build() -> void:
     box.add_theme_constant_override("separation", 10)
     panel.add_child(box)
     var title := Label.new()
-    title.text = "QUÀ CỦA BẾP"
+    title.text = "CHỒNG"
+    # ảnh "Chồng" (nam trẻ đẹp trai, tự vẽ: assets/chong.svg) — chủ yêu cầu 21/12
+    var av := TextureRect.new()
+    av.texture = load("res://assets/chong.svg")
+    av.custom_minimum_size = Vector2(96, 96)
+    av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    box.add_child(av)
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     title.add_theme_font_size_override("font_size", 22)
     title.add_theme_color_override("font_color", Color("#ffe4a3"))
     box.add_child(title)
     for p in PACKS:
         var b := Button.new()
-        b.text = "Nhận " + p["title"]
+        b.text = str(p.get("label", "Nhận " + str(p["title"])))
         b.custom_minimum_size.y = 50
         b.add_theme_font_size_override("font_size", 16)
         b.add_theme_color_override("font_color", Color("#241a12"))

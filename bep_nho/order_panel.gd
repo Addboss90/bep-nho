@@ -29,6 +29,14 @@ const CUSTOMERS := [
     ["Mây Mây", Color("#dfe7ef")], ["Gấu", Color("#e8d2b8")], ["Vằn", Color("#f0e0c0")],
 ]
 const OK_COLOR := Color("#8dffb0")
+## 21/12 tối: chủ bỏ 6 khách cũ (0..5). Giữ chỗ trong mảng để số "who" của bản lưu không lệch;
+## khách mới chỉ lấy từ FIRST_ACTIVE; đơn cũ còn khách 0..5 được đổi sang khách mới tương ứng (+6).
+const FIRST_ACTIVE := 6
+
+static func _active_who(w: int) -> int:
+    if w < FIRST_ACTIVE:
+        w += FIRST_ACTIVE
+    return clampi(w, FIRST_ACTIVE, CUSTOMERS.size() - 1)
 
 var _game: Node = null
 var _names: Array = []
@@ -100,7 +108,7 @@ func set_state(state: Variant) -> void:
         if not (o is Dictionary):
             return
         ok.append({"kind": clampi(int(o.get("kind", 0)), 0, maxi(_names.size() - 1, 0)),
-                "tier": clampi(int(o.get("tier", 1)), 1, 7), "who": clampi(int(o.get("who", 0)), 0, CUSTOMERS.size() - 1)})
+                "tier": clampi(int(o.get("tier", 1)), 1, 7), "who": _active_who(int(o.get("who", FIRST_ACTIVE)))})
     _orders = ok
     if _game != null:
         _redraw_all()
@@ -169,7 +177,7 @@ func _new_order() -> Dictionary:
                 used = true
         if not used:
             free.append(w)
-    var who: int = free[_rng.randi_range(0, free.size() - 1)] if not free.is_empty() else _rng.randi_range(0, CUSTOMERS.size() - 1)
+    var who: int = free[_rng.randi_range(0, free.size() - 1)] if not free.is_empty() else _rng.randi_range(FIRST_ACTIVE, CUSTOMERS.size() - 1)
     return {"kind": kind, "tier": _rng.randi_range(lo, _max_tier), "who": who}
 
 func _redraw_all() -> void:

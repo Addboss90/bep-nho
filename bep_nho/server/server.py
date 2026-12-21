@@ -102,6 +102,9 @@ def validate_state(state):
     for order in orders:
         if not isinstance(order, dict) or not isinstance(order.get("kind"), int) or not 0 <= order["kind"] <= 6 or not isinstance(order.get("tier"), int) or not 1 <= order["tier"] <= 7 or not isinstance(order.get("who"), int) or not 0 <= order["who"] <= 63:
             return "invalid order"
+    build = state.get("build", {"area": 0, "done": 0})
+    if not isinstance(build, dict) or not isinstance(build.get("area"), int) or not 0 <= build["area"] <= 99 or not isinstance(build.get("done"), int) or not 0 <= build["done"] <= 5:
+        return "invalid build"
     return None
 
 

@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 12
+const CURRENT_VERSION_CODE := 13
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -58,6 +58,8 @@ var client_id := ""
 var update_apk_url := ""
 var update_version_name := ""
 var updater: CanvasLayer
+var town: CanvasLayer
+var home_button: Button
 var local_state_dirty := false
 var _save_revision := 0
 var _shop_applied_grants: Array[String] = []
@@ -98,11 +100,55 @@ func _ready() -> void:
     energy_pop = preload("res://energy_popup.gd").new()
     add_child(energy_pop)
     energy_pop.gift_pressed.connect(func() -> void: shop.open())
+    # Màn NHÀ HÀNG / xây dựng (town.gd, acc2 21/12): mở game là vào đây, NẤU ĂN để vào bàn ghép.
+    town = preload("res://town.gd").new()
+    add_child(town)
+    town.setup(self)
+    if _pending_state.has("build"):
+        town.set_state(_pending_state.get("build"))
+    town.cook_pressed.connect(_on_town_cook)
+    town.shop_pressed.connect(func() -> void: shop.open())
+    town.task_completed.connect(_on_town_task)
+    town.opened.connect(func() -> void:
+        if tut != null:
+            tut.notify("home"))
+    town.open()
     tut = preload("res://tutorial.gd").new()
     add_child(tut)
-    tut.start({"spawn": cells[gens.generator_cells()[0]] if not gens.generator_cells().is_empty() else cells[0], "merge": board_grid, "deliver": orders})
+    tut.start({"cook": town.cook_button, "spawn": cells[gens.generator_cells()[0]] if not gens.generator_cells().is_empty() else cells[0],
+            "merge": board_grid, "deliver": orders, "home": home_button, "build": town.task_button})
+
+func _on_town_cook() -> void:
+    town.close()
+    tut.notify("cook")
+
+func _on_home_pressed() -> void:
+    town.open()
+
+## town.gd gọi khi bấm "Bắt đầu" xây: đủ xu thì trừ và trả true.
+func spend_coins(cost: int) -> bool:
+    if cost < 0 or coins < cost:
+        return false
+    coins -= cost
+    return true
+
+func _on_town_task(energy_reward: int, area_finished: bool) -> void:
+    energy = mini(energy + energy_reward, ENERGY_CAP)
+    if sfx != null:
+        sfx.play("merge")
+    if area_finished and chest != null:
+        chest.open(kitchen_level + 1)
+        if chest.is_open():
+            chest._title.text = "XÂY XONG KHU! RƯƠNG QUÀ CHO MẸ"
+    tut.notify("build")
+    _refresh()
+    _save_game()
 
 func _notification(what: int) -> void:
+    if what == NOTIFICATION_WM_GO_BACK_REQUEST and town != null and not town.is_open():
+        _save_game()
+        town.open()   # nút Back trên bàn ghép: về NHÀ HÀNG thay vì thoát game
+        return
     if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
         _save_game()
         if what != NOTIFICATION_APPLICATION_PAUSED:
@@ -268,9 +314,21 @@ func _build_ui() -> void:
     layout.add_theme_constant_override("separation", 7)
     margins.add_child(layout)
 
+    var title_row := HBoxContainer.new()
+    title_row.add_theme_constant_override("separation", 6)
+    layout.add_child(title_row)
+    home_button = _button("◀ NHÀ HÀNG", Color("#f5a524"), Color("#3b2005"))
+    home_button.custom_minimum_size = Vector2(118, 40)
+    home_button.add_theme_font_size_override("font_size", 14)
+    home_button.pressed.connect(_on_home_pressed)
+    title_row.add_child(home_button)
     var title := _label("BẾP NHỎ", 26, Color("#ffe4a3"))
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    layout.add_child(title)
+    title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    title_row.add_child(title)
+    var spacer := Control.new()
+    spacer.custom_minimum_size = Vector2(118, 0)
+    title_row.add_child(spacer)
 
     var stats := HBoxContainer.new()
     stats.add_theme_constant_override("separation", 6)
@@ -283,8 +341,12 @@ func _build_ui() -> void:
         label.custom_minimum_size.y = 44
         label.add_theme_stylebox_override("normal", _panel(Color("#283f54"), 10))
         stats.add_child(label)
-    gift_button = _button("🎁 QUÀ", Color("#e0779a"), Color("#2b0f1a"))
-    gift_button.custom_minimum_size = Vector2(84, 44)
+    gift_button = _button("Chồng", Color("#7ec8f0"), Color("#10283a"))
+    gift_button.icon = load("res://assets/chong.svg")
+    gift_button.expand_icon = true
+    gift_button.add_theme_constant_override("icon_max_width", 34)
+    gift_button.tooltip_text = "Bóc lột chồng lấy năng lượng / xu"
+    gift_button.custom_minimum_size = Vector2(96, 44)
     gift_button.pressed.connect(func() -> void: shop.open())
     stats.add_child(gift_button)
     music_button = _button("🎵", Color("#405b6c"), Color("#fff4dc"))
@@ -391,6 +453,8 @@ func _panel(color: Color, radius: int) -> StyleBoxFlat:
 func _refresh() -> void:
     energy_label.text = ("⚡ %d" % energy) if energy <= MAX_ENERGY else ("⚡ %d (+quà)" % energy)
     coin_label.text = "%d xu" % coins
+    if town != null:
+        town.refresh()
     level_bar.set_progress(kitchen_level, orders_on_level, ORDERS_PER_LEVEL)
     orders.set_max_tier(order_tier)
     orders.set_kinds(Chains.unlocked_kinds(kitchen_level), Callable(Chains, "name_of"))
@@ -687,6 +751,10 @@ func _game_state() -> Dictionary:
         state["orders"] = orders.get_state()
     if chest != null:
         state["chests"] = chest.get_state()
+    if town != null:
+        state["build"] = town.get_state()
+    elif _pending_state.has("build"):
+        state["build"] = _pending_state["build"]
     return state
 
 func _write_local_save() -> bool:
@@ -767,6 +835,8 @@ func _restore_module_state(data: Dictionary) -> void:
         orders.set_state(data.get("orders"))
     if chest != null and data.has("chests"):
         chest.set_state(data.get("chests"))
+    if town != null and data.has("build"):
+        town.set_state(data.get("build"))
 
 func _apply_offline_energy() -> void:
     if last_energy_time <= 0:

@@ -1,0 +1,726 @@
+extends CanvasLayer
+## Màn NHÀ HÀNG / XÂY DỰNG (Claude acc2, 21/12/2026 — chủ yêu cầu, tham khảo cơ chế game gốc, hình tự vẽ bằng code).
+## - Mở game là vào màn này: khu đang sửa (quán hư hỏng), mây che khu chưa mở.
+## - Nút NHIỆM VỤ x/5 -> hộp "Xây dựng": ảnh xem trước, phần thưởng, thanh 0/5 tới rương, nút "Bắt đầu · N xu".
+## - Xong 1 nhiệm vụ: trừ xu, +năng lượng, hình quán đổi ngay. Xong 5/5: mở rương + sang khu mới.
+## - Nút NẤU ĂN -> đóng màn này, vào bàn ghép món để kiếm xu.
+## Lưu: get_state() -> {"area": int, "done": int}; main.gd ghi vào save "build".
+
+signal cook_pressed
+signal task_completed(energy_reward: int, area_finished: bool)
+signal shop_pressed
+signal opened
+
+const ENERGY_REWARD := 15
+const AREAS := [
+    {"name": "Quán cơm nhà mình", "tasks": [
+        {"name": "Dọn rác trước quán", "cost": 10},
+        {"name": "Sửa mái ngói", "cost": 25},
+        {"name": "Sơn lại tường", "cost": 35},
+        {"name": "Kê bàn ghế", "cost": 45},
+        {"name": "Treo đèn lồng + biển quán", "cost": 60}]},
+    {"name": "Vườn rau sau nhà", "tasks": [
+        {"name": "Nhổ cỏ dại", "cost": 60},
+        {"name": "Làm luống rau", "cost": 75},
+        {"name": "Dựng giàn mướp", "cost": 90},
+        {"name": "Xây giếng nước", "cost": 105},
+        {"name": "Rào tre quanh vườn", "cost": 120}]},
+    {"name": "Bến sông quê", "tasks": [
+        {"name": "Dọn bờ sông", "cost": 120},
+        {"name": "Bắc cầu tre", "cost": 140},
+        {"name": "Thả thuyền nhỏ", "cost": 160},
+        {"name": "Trồng hàng dừa", "cost": 180},
+        {"name": "Đặt ghế đá ngắm sông", "cost": 200}]},
+    {"name": "Chợ quê", "tasks": [
+        {"name": "Dọn bãi chợ", "cost": 200},
+        {"name": "Dựng sạp hàng", "cost": 230},
+        {"name": "Căng mái che", "cost": 260},
+        {"name": "Gánh hàng rong", "cost": 290},
+        {"name": "Xây cổng chợ", "cost": 320}]},
+]
+
+var area := 0
+var done := 0
+var cook_button: Button
+var task_button: Button
+
+var _game: Node
+var _scene: TownScene
+var _energy_lbl: Label
+var _coin_lbl: Label
+var _area_lbl: Label
+var _task_bar: ProgressBar
+var _task_lbl: Label
+var _hammer: Button
+var _dlg: Control
+var _dlg_preview: TownScene
+var _dlg_name: Label
+var _dlg_reward: Label
+var _dlg_bar: ProgressBar
+var _dlg_bar_lbl: Label
+var _dlg_btn: Button
+var _dlg_msg: Label
+var _root: Control
+
+
+func _init() -> void:
+    layer = 15
+
+
+func setup(game: Node) -> void:
+    _game = game
+    _build()
+    refresh()
+
+
+func get_state() -> Dictionary:
+    return {"area": area, "done": done}
+
+
+func set_state(s: Variant) -> void:
+    if s is Dictionary:
+        area = clampi(int((s as Dictionary).get("area", 0)), 0, AREAS.size())
+        done = clampi(int((s as Dictionary).get("done", 0)), 0, 5)
+        if area >= AREAS.size():
+            area = AREAS.size()
+            done = 0
+    refresh()
+
+
+func all_done() -> bool:
+    return area >= AREAS.size()
+
+
+func open() -> void:
+    _root.visible = true
+    _dlg.visible = false
+    refresh()
+    opened.emit()
+
+
+func close() -> void:
+    _root.visible = false
+
+
+func is_open() -> bool:
+    return _root != null and _root.visible
+
+
+func refresh() -> void:
+    if _root == null:
+        return
+    if _game != null:
+        _energy_lbl.text = "⚡ %d" % int(_game.get("energy"))
+        _coin_lbl.text = "%d xu" % int(_game.get("coins"))
+    var a: int = mini(area, AREAS.size() - 1)
+    _scene.area = a
+    _scene.done = 5 if all_done() else done
+    _scene.queue_redraw()
+    if all_done():
+        _area_lbl.text = "Đã xây xong cả 4 khu! Chờ khu mới nhé mẹ"
+        _task_lbl.text = "Xong hết"
+        _task_bar.value = 5
+        _hammer.visible = false
+    else:
+        _area_lbl.text = "Khu %d/%d · %s" % [area + 1, AREAS.size(), AREAS[area]["name"]]
+        _task_lbl.text = "Nhiệm vụ %d/5" % done
+        _task_bar.value = done
+        _hammer.visible = true
+        _hammer.text = "🔨 %d%%" % int(done * 20)
+    _place_hammer.call_deferred()
+
+
+# ------------------------------------------------------------------ giao diện
+
+func _build() -> void:
+    _root = Control.new()
+    _root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    add_child(_root)
+    _scene = TownScene.new()
+    _scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _scene.mouse_filter = Control.MOUSE_FILTER_STOP
+    _root.add_child(_scene)
+
+    # thanh trên: năng lượng · xu · Chồng
+    var top := HBoxContainer.new()
+    top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+    top.offset_left = 10
+    top.offset_right = -10
+    top.offset_top = 14
+    top.add_theme_constant_override("separation", 8)
+    _root.add_child(top)
+    _energy_lbl = _pill(Color("#2f6fc0"))
+    top.add_child(_energy_lbl)
+    _coin_lbl = _pill(Color("#c98a12"))
+    top.add_child(_coin_lbl)
+    var shop_b := _btn("Chồng", Color("#7ec8f0"), Color("#10283a"))
+    shop_b.icon = load("res://assets/chong.svg")
+    shop_b.expand_icon = true
+    shop_b.add_theme_constant_override("icon_max_width", 34)
+    shop_b.custom_minimum_size = Vector2(100, 46)
+    shop_b.pressed.connect(func() -> void: shop_pressed.emit())
+    top.add_child(shop_b)
+
+    _area_lbl = Label.new()
+    _area_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+    _area_lbl.offset_top = 70
+    _area_lbl.offset_bottom = 104
+    _area_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _area_lbl.add_theme_font_size_override("font_size", 17)
+    _area_lbl.add_theme_color_override("font_color", Color("#fff8e6"))
+    _area_lbl.add_theme_color_override("font_outline_color", Color("#3b2a14"))
+    _area_lbl.add_theme_constant_override("outline_size", 6)
+    _root.add_child(_area_lbl)
+
+    # búa % trên công trình
+    _hammer = _btn("🔨 0%", Color("#fff8e6"), Color("#3b2a14"))
+    _hammer.custom_minimum_size = Vector2(86, 44)
+    _hammer.pressed.connect(_open_dialog)
+    _root.add_child(_hammer)
+
+    # nút dưới: NHIỆM VỤ x/5 · NẤU ĂN
+    var bottom := HBoxContainer.new()
+    bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+    bottom.offset_left = 10
+    bottom.offset_right = -10
+    bottom.offset_top = -86
+    bottom.offset_bottom = -14
+    bottom.add_theme_constant_override("separation", 10)
+    _root.add_child(bottom)
+    task_button = _btn("", Color("#f5a524"), Color("#3b2005"))
+    task_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    task_button.pressed.connect(_open_dialog)
+    bottom.add_child(task_button)
+    var tb := VBoxContainer.new()
+    tb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    tb.offset_left = 14
+    tb.offset_right = -14
+    tb.offset_top = 6
+    tb.offset_bottom = -8
+    tb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    task_button.add_child(tb)
+    _task_lbl = Label.new()
+    _task_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _task_lbl.add_theme_font_size_override("font_size", 20)
+    _task_lbl.add_theme_color_override("font_color", Color("#fffbe8"))
+    _task_lbl.add_theme_color_override("font_outline_color", Color("#8a4a00"))
+    _task_lbl.add_theme_constant_override("outline_size", 6)
+    _task_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    tb.add_child(_task_lbl)
+    _task_bar = _bar(Color("#6cc84a"))
+    tb.add_child(_task_bar)
+    cook_button = _btn("NẤU ĂN", Color("#5cc23a"), Color("#fffbe8"))
+    cook_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    cook_button.add_theme_font_size_override("font_size", 24)
+    cook_button.add_theme_color_override("font_outline_color", Color("#1f5a10"))
+    cook_button.add_theme_constant_override("outline_size", 6)
+    cook_button.pressed.connect(func() -> void: cook_pressed.emit())
+    bottom.add_child(cook_button)
+
+    _build_dialog()
+
+
+func _build_dialog() -> void:
+    _dlg = Control.new()
+    _dlg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _dlg.visible = false
+    _root.add_child(_dlg)
+    var dim := ColorRect.new()
+    dim.color = Color(0, 0, 0, 0.55)
+    dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    dim.gui_input.connect(func(e: InputEvent) -> void:
+        if e is InputEventMouseButton and (e as InputEventMouseButton).pressed:
+            _dlg.visible = false)
+    _dlg.add_child(dim)
+    var center := CenterContainer.new()
+    center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _dlg.add_child(center)
+    var panel := PanelContainer.new()
+    panel.custom_minimum_size = Vector2(360, 0)
+    var sb := StyleBoxFlat.new()
+    sb.bg_color = Color("#fbf1dc")
+    sb.border_color = Color("#2a9aa0")
+    sb.set_border_width_all(6)
+    sb.set_corner_radius_all(22)
+    sb.set_content_margin_all(16)
+    panel.add_theme_stylebox_override("panel", sb)
+    center.add_child(panel)
+    var box := VBoxContainer.new()
+    box.add_theme_constant_override("separation", 10)
+    panel.add_child(box)
+    var head := Label.new()
+    head.text = "Xây dựng"
+    head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    head.add_theme_font_size_override("font_size", 26)
+    head.add_theme_color_override("font_color", Color("#fff4dc"))
+    var hs := StyleBoxFlat.new()
+    hs.bg_color = Color("#b86a2c")
+    hs.set_corner_radius_all(14)
+    hs.set_content_margin_all(6)
+    head.add_theme_stylebox_override("normal", hs)
+    box.add_child(head)
+    var pv := PanelContainer.new()
+    var ps := StyleBoxFlat.new()
+    ps.bg_color = Color("#cfe8f2")
+    ps.set_corner_radius_all(10)
+    pv.add_theme_stylebox_override("panel", ps)
+    pv.custom_minimum_size = Vector2(0, 190)
+    pv.clip_contents = true
+    box.add_child(pv)
+    _dlg_preview = TownScene.new()
+    _dlg_preview.preview = true
+    _dlg_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    pv.add_child(_dlg_preview)
+    _dlg_name = Label.new()
+    _dlg_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _dlg_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _dlg_name.add_theme_font_size_override("font_size", 20)
+    _dlg_name.add_theme_color_override("font_color", Color("#1f6a7a"))
+    box.add_child(_dlg_name)
+    var rt := Label.new()
+    rt.text = "— Phần thưởng —"
+    rt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    rt.add_theme_color_override("font_color", Color("#8a5a2a"))
+    box.add_child(rt)
+    _dlg_reward = Label.new()
+    _dlg_reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _dlg_reward.add_theme_font_size_override("font_size", 18)
+    _dlg_reward.add_theme_color_override("font_color", Color("#3b2a14"))
+    box.add_child(_dlg_reward)
+    var row := HBoxContainer.new()
+    row.add_theme_constant_override("separation", 6)
+    box.add_child(row)
+    _dlg_bar = _bar(Color("#a35ad6"))
+    _dlg_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _dlg_bar.custom_minimum_size.y = 26
+    row.add_child(_dlg_bar)
+    _dlg_bar_lbl = Label.new()
+    _dlg_bar_lbl.add_theme_color_override("font_color", Color("#6a3a9a"))
+    _dlg_bar_lbl.add_theme_font_size_override("font_size", 15)
+    row.add_child(_dlg_bar_lbl)
+    _dlg_btn = _btn("Bắt đầu", Color("#5cc23a"), Color("#fffbe8"))
+    _dlg_btn.custom_minimum_size = Vector2(0, 58)
+    _dlg_btn.add_theme_font_size_override("font_size", 22)
+    _dlg_btn.pressed.connect(_do_build)
+    box.add_child(_dlg_btn)
+    _dlg_msg = Label.new()
+    _dlg_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _dlg_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _dlg_msg.add_theme_font_size_override("font_size", 14)
+    _dlg_msg.add_theme_color_override("font_color", Color("#b0442a"))
+    box.add_child(_dlg_msg)
+    var close_b := Button.new()
+    close_b.text = "Đóng"
+    close_b.flat = true
+    close_b.add_theme_color_override("font_color", Color("#8a6a4a"))
+    close_b.pressed.connect(func() -> void: _dlg.visible = false)
+    box.add_child(close_b)
+
+
+func _open_dialog() -> void:
+    if all_done():
+        return
+    var t: Dictionary = AREAS[area]["tasks"][done]
+    _dlg_preview.area = area
+    _dlg_preview.done = done + 1
+    _dlg_preview.focus = done
+    _dlg_preview.queue_redraw()
+    _dlg_name.text = "Hãy bắt đầu: %s!" % t["name"]
+    _dlg_reward.text = "⚡ +%d năng lượng" % ENERGY_REWARD + ("  ·  🎁 Rương quà" if done == 4 else "")
+    _dlg_bar.value = done
+    _dlg_bar_lbl.text = "%d/5 → Rương" % done
+    _dlg_btn.text = "Bắt đầu  ·  %d xu" % int(t["cost"])
+    var enough: bool = _game == null or int(_game.get("coins")) >= int(t["cost"])
+    _dlg_msg.text = "" if enough else "Chưa đủ xu rồi mẹ ơi. Bấm NẤU ĂN để kiếm thêm nha!"
+    _dlg.visible = true
+
+
+func _do_build() -> void:
+    if all_done() or _game == null:
+        return
+    var t: Dictionary = AREAS[area]["tasks"][done]
+    var cost: int = int(t["cost"])
+    if not bool(_game.call("spend_coins", cost)):
+        _dlg_msg.text = "Chưa đủ xu rồi mẹ ơi. Bấm NẤU ĂN để kiếm thêm nha!"
+        var tw := create_tween()
+        tw.tween_property(_dlg_btn, "modulate", Color(1, 0.5, 0.5), 0.1)
+        tw.tween_property(_dlg_btn, "modulate", Color.WHITE, 0.2)
+        return
+    _dlg.visible = false
+    done += 1
+    var finished := false
+    if done >= 5:
+        finished = true
+    _scene.done = done
+    _scene.focus = done - 1
+    _scene.pop = 1.0
+    var tw2 := create_tween()
+    tw2.tween_property(_scene, "pop", 0.0, 0.9).set_trans(Tween.TRANS_SINE)
+    if finished:
+        area += 1
+        done = 0
+        get_tree().create_timer(1.2).timeout.connect(refresh)
+    else:
+        refresh()
+    task_completed.emit(ENERGY_REWARD, finished)
+
+
+func _place_hammer() -> void:
+    if _scene == null:
+        return
+    var p: Vector2 = _scene.hammer_point()
+    _hammer.position = p - Vector2(_hammer.size.x / 2.0, _hammer.size.y)
+
+
+func _pill(c: Color) -> Label:
+    var l := Label.new()
+    l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    l.custom_minimum_size.y = 46
+    l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    l.add_theme_font_size_override("font_size", 19)
+    l.add_theme_color_override("font_color", Color("#3b2a14"))
+    var s := StyleBoxFlat.new()
+    s.bg_color = Color("#fff8e6")
+    s.border_color = c
+    s.set_border_width_all(3)
+    s.set_corner_radius_all(20)
+    l.add_theme_stylebox_override("normal", s)
+    return l
+
+
+func _btn(t: String, bg: Color, fg: Color) -> Button:
+    var b := Button.new()
+    b.text = t
+    b.custom_minimum_size = Vector2(0, 72)
+    b.add_theme_font_size_override("font_size", 18)
+    b.add_theme_color_override("font_color", fg)
+    b.add_theme_color_override("font_hover_color", fg)
+    b.add_theme_color_override("font_pressed_color", fg)
+    for st in ["normal", "hover", "pressed", "focus"]:
+        var s := StyleBoxFlat.new()
+        s.bg_color = bg if st != "pressed" else bg.darkened(0.15)
+        if st == "hover":
+            s.bg_color = bg.lightened(0.08)
+        s.set_corner_radius_all(18)
+        s.border_color = Color(1, 1, 1, 0.85)
+        s.set_border_width_all(3)
+        s.shadow_color = Color(0, 0, 0, 0.25)
+        s.shadow_size = 4
+        s.shadow_offset = Vector2(0, 3)
+        b.add_theme_stylebox_override(st, s)
+    return b
+
+
+func _bar(fill: Color) -> ProgressBar:
+    var pb := ProgressBar.new()
+    pb.min_value = 0
+    pb.max_value = 5
+    pb.show_percentage = false
+    pb.custom_minimum_size = Vector2(0, 14)
+    pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var bg := StyleBoxFlat.new()
+    bg.bg_color = Color("#6b4a2a")
+    bg.set_corner_radius_all(8)
+    var fg := StyleBoxFlat.new()
+    fg.bg_color = fill
+    fg.set_corner_radius_all(8)
+    pb.add_theme_stylebox_override("background", bg)
+    pb.add_theme_stylebox_override("fill", fg)
+    return pb
+
+
+# ================================================================== hình vẽ khu (tự vẽ, kiểu isometric)
+
+class TownScene extends Control:
+    var area := 0
+    var done := 0
+    var focus := -1
+    var pop := 0.0:
+        set(v):
+            pop = v
+            queue_redraw()
+    var preview := false
+    var _o := Vector2.ZERO
+    var _s := 30.0
+
+    func _notification(what: int) -> void:
+        if what == NOTIFICATION_RESIZED:
+            queue_redraw()
+
+    func hammer_point() -> Vector2:
+        _layout()
+        return _iso(3.5, 1.0) + Vector2(0, -_s * 3.6)
+
+    func _layout() -> void:
+        var w := size.x
+        var h := size.y
+        if preview:
+            _s = minf(w / 17.0, h / 9.5)
+            _o = Vector2(w * 0.5, h * 0.6 - _s * 4.0)
+        else:
+            _s = minf(w / 12.5, h / 20.0)
+            _o = Vector2(w * 0.5, h * 0.50 - _s * 4.0)
+
+    func _iso(gx: float, gy: float, gz: float = 0.0) -> Vector2:
+        return _o + Vector2((gx - gy) * _s, (gx + gy) * _s * 0.5 - gz * _s)
+
+    func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color) -> void:
+        draw_colored_polygon(PackedVector2Array([a, b, c, d]), col)
+
+    func _tile(gx: float, gy: float, w: float, d: float, col: Color, z: float = 0.0) -> void:
+        _quad(_iso(gx, gy, z), _iso(gx + w, gy, z), _iso(gx + w, gy + d, z), _iso(gx, gy + d, z), col)
+
+    ## Khối hộp: đáy (gx,gy) rộng w (trục x) sâu d (trục y) cao h.
+    func _box(gx: float, gy: float, w: float, d: float, h: float, top: Color, left: Color, right: Color, z: float = 0.0) -> void:
+        _quad(_iso(gx, gy + d, z), _iso(gx + w, gy + d, z), _iso(gx + w, gy + d, z + h), _iso(gx, gy + d, z + h), left)
+        _quad(_iso(gx + w, gy, z), _iso(gx + w, gy + d, z), _iso(gx + w, gy + d, z + h), _iso(gx + w, gy, z + h), right)
+        _tile(gx, gy, w, d, top, z + h)
+
+    func _circle(p: Vector2, r: float, c: Color) -> void:
+        draw_circle(p, r * _s, c)
+
+    func _text(p: Vector2, t: String, fs: int, c: Color) -> void:
+        var f := ThemeDB.fallback_font
+        var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+        draw_string(f, p - Vector2(tw / 2.0, -fs * 0.35), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
+
+    func _draw() -> void:
+        _layout()
+        var w := size.x
+        var h := size.y
+        # nền: cỏ + đường + sông
+        draw_rect(Rect2(0, 0, w, h), Color("#79c25e"))
+        if not preview:
+            for i in 14:
+                var y := h * i / 14.0
+                draw_rect(Rect2(0, y, w, h / 28.0), Color(1, 1, 1, 0.025))
+            draw_colored_polygon(PackedVector2Array([_iso(-6, -2.2), _iso(14, -2.2), _iso(14, -1.0), _iso(-6, -1.0)]), Color("#8d8f97"))
+            for i in 10:
+                var a := _iso(-5 + i * 2.0, -1.6)
+                var b := _iso(-4.2 + i * 2.0, -1.6)
+                draw_line(a, b, Color("#f4f1e6"), 3)
+            draw_colored_polygon(PackedVector2Array([_iso(-6, 9.5), _iso(14, 9.5), _iso(14, 30), _iso(-6, 30)]), Color("#4aa3df"))
+            draw_colored_polygon(PackedVector2Array([_iso(-6, 8.6), _iso(14, 8.6), _iso(14, 9.5), _iso(-6, 9.5)]), Color("#f2d68f"))
+        # nền đất của khu
+        _tile(-0.4, -0.4, 8.8, 8.8, Color("#c9a86a"))
+        _quad(_iso(-0.4, 8.4), _iso(8.4, 8.4), _iso(8.4, 8.4, -0.35), _iso(-0.4, 8.4, -0.35), Color("#8f6a3a"))
+        _quad(_iso(8.4, -0.4), _iso(8.4, 8.4), _iso(8.4, 8.4, -0.35), _iso(8.4, -0.4, -0.35), Color("#a57c46"))
+        match area:
+            0: _area_quan()
+            1: _area_vuon()
+            2: _area_ben()
+            _: _area_cho()
+        if pop > 0.0:
+            var p := _iso(3.5, 3.5, 1.5)
+            for i in 10:
+                var ang := TAU * i / 10.0
+                var r := (1.0 - pop) * 3.2 + 0.6
+                draw_circle(p + Vector2(cos(ang), sin(ang) * 0.6) * r * _s, 0.22 * _s * pop + 2, Color(1, 0.95, 0.7, pop))
+        if not preview:
+            _clouds()
+
+    func _clouds() -> void:
+        var w := size.x
+        var h := size.y
+        var c := Color(1, 1, 1, 0.93)
+        for p in [Vector2(0.02, 0.12), Vector2(0.95, 0.08), Vector2(0.98, 0.55), Vector2(0.0, 0.62), Vector2(0.9, 0.9)]:
+            var cp := Vector2(p.x * w, p.y * h)
+            for k in 5:
+                draw_circle(cp + Vector2((k - 2) * 26, (k % 2) * 12), 40 - abs(k - 2) * 6, c)
+        var lock := Vector2(0.06 * w + 30, 0.62 * h)
+        draw_circle(lock, 22, Color("#5aa9e6"))
+        _text(lock, "🔒", 18, Color.WHITE)
+
+    # ---- chung: rác, ván gãy, đá (trạng thái hư hỏng)
+    func _rubble(spots: Array) -> void:
+        for s in spots:
+            var v: Vector2 = s
+            var p := _iso(v.x, v.y)
+            draw_colored_polygon(PackedVector2Array([p + Vector2(-0.5, 0) * _s, p + Vector2(-0.2, -0.45) * _s, p + Vector2(0.3, -0.35) * _s, p + Vector2(0.5, 0) * _s]), Color("#b89560"))
+            draw_line(p + Vector2(-0.7, -0.1) * _s, p + Vector2(0.6, -0.5) * _s, Color("#7a5230"), 4)
+            draw_circle(p + Vector2(0.55, -0.05) * _s, 0.18 * _s, Color("#8e8e8e"))
+
+    func _weeds(spots: Array) -> void:
+        for s in spots:
+            var v: Vector2 = s
+            var p := _iso(v.x, v.y)
+            for k in 4:
+                draw_line(p + Vector2((k - 1.5) * 0.12 * _s, 0), p + Vector2((k - 1.5) * 0.25 * _s, -0.45 * _s), Color("#4d7a2a"), 3)
+
+    func _hl(i: int) -> Color:
+        return Color(1, 1, 0.75, 1) if (preview and focus == i) else Color.WHITE
+
+    func _tree(gx: float, gy: float, sc: float = 1.0) -> void:
+        var b := _iso(gx, gy)
+        draw_line(b, b + Vector2(0, -1.0 * _s * sc), Color("#7a5230"), 6 * sc)
+        draw_circle(b + Vector2(0, -1.3 * _s * sc), 0.65 * _s * sc, Color("#3f9a3a"))
+        draw_circle(b + Vector2(-0.35 * _s * sc, -1.0 * _s * sc), 0.45 * _s * sc, Color("#4fb043"))
+        draw_circle(b + Vector2(0.35 * _s * sc, -1.05 * _s * sc), 0.45 * _s * sc, Color("#46a63d"))
+
+    # ---- Khu 1: quán cơm
+    func _area_quan() -> void:
+        if done >= 1:
+            for i in 8:
+                for j in 8:
+                    _tile(i, j, 1, 1, Color("#f3e2b8") if (i + j) % 2 == 0 else Color("#e6cf98"))
+        else:
+            _weeds([Vector2(0.5, 6.5), Vector2(6.8, 7.0), Vector2(7.2, 1.0)])
+        _tree(-0.2, 7.6, 1.1)
+        # tường
+        var wall_top := Color("#f6d66a") if done >= 3 else Color("#bdb6a8")
+        var wall_l := Color("#e8b94a") if done >= 3 else Color("#a39c8f")
+        var wall_r := Color("#f2c95a") if done >= 3 else Color("#b0a99b")
+        _box(1, 0.5, 5, 3.2, 2.2, wall_top, wall_l, wall_r)
+        if done < 3:
+            draw_polyline(PackedVector2Array([_iso(2, 3.7, 1.8), _iso(2.4, 3.7, 1.2), _iso(2.2, 3.7, 0.7)]), Color("#5e574b"), 2)
+            draw_polyline(PackedVector2Array([_iso(6, 1.5, 1.9), _iso(6, 2.0, 1.4), _iso(6, 1.8, 0.8)]), Color("#5e574b"), 2)
+        # cửa + cửa sổ
+        _quad(_iso(3, 3.7, 0), _iso(4, 3.7, 0), _iso(4, 3.7, 1.5), _iso(3, 3.7, 1.5), Color("#7a4a26") if done >= 3 else Color("#5a4a3a"))
+        for wx in [1.5, 4.6]:
+            _quad(_iso(wx, 3.7, 0.8), _iso(wx + 0.9, 3.7, 0.8), _iso(wx + 0.9, 3.7, 1.6), _iso(wx, 3.7, 1.6), Color("#9fdcf0") if done >= 3 else Color("#55606a"))
+        # mái
+        var rc := Color("#d9583b") if done >= 2 else Color("#7d5a46")
+        var rc2 := Color("#c44a30") if done >= 2 else Color("#6a4a38")
+        draw_colored_polygon(PackedVector2Array([_iso(0.6, 4.1, 2.2), _iso(6.4, 4.1, 2.2), _iso(6.4, 2.1, 3.4), _iso(0.6, 2.1, 3.4)]), rc * _hl(1))
+        draw_colored_polygon(PackedVector2Array([_iso(6.4, 0.1, 2.2), _iso(6.4, 4.1, 2.2), _iso(6.4, 2.1, 3.4)]), rc2 * _hl(1))
+        if done >= 2:
+            for k in 7:
+                var t := k / 6.0
+                draw_line(_iso(0.6 + 5.8 * t, 4.1, 2.2), _iso(0.6 + 5.8 * t, 2.1, 3.4), Color("#a83a22"), 2)
+        else:
+            for hp in [Vector2(2.0, 3.3), Vector2(4.5, 2.8), Vector2(5.5, 3.6)]:
+                var c := _iso(hp.x, hp.y, 2.2 + (4.1 - hp.y) * 0.6)
+                draw_colored_polygon(PackedVector2Array([c + Vector2(-12, 0), c + Vector2(-2, -8), c + Vector2(12, -2), c + Vector2(4, 7)]), Color("#2b2018"))
+        # bàn ghế
+        if done >= 4:
+            for tp in [Vector2(1.6, 5.3), Vector2(3.8, 5.6), Vector2(6.0, 5.3), Vector2(2.6, 7.0), Vector2(5.0, 7.1)]:
+                _box(tp.x - 0.35, tp.y - 0.35, 0.7, 0.7, 0.55, Color("#ffffff") * _hl(3), Color("#d84b4b"), Color("#e86a6a"))
+                for sp in [Vector2(-0.7, 0), Vector2(0.7, 0)]:
+                    _box(tp.x + sp.x - 0.15, tp.y + sp.y - 0.15, 0.3, 0.3, 0.3, Color("#c98a4a"), Color("#9a6a3a"), Color("#b07a40"))
+        # đèn lồng + biển
+        if done >= 5:
+            for lx in [1.2, 2.6, 4.0, 5.4]:
+                var top := _iso(lx, 4.1, 2.2)
+                draw_line(top, top + Vector2(0, 10), Color("#5a3a1a"), 2)
+                draw_circle(top + Vector2(0, 20), 9, Color("#e8302a") * _hl(4))
+                draw_circle(top + Vector2(0, 20), 4, Color("#ffd23f"))
+            var sa := _iso(2.2, 3.72, 1.65)
+            var sb := _iso(4.8, 3.72, 1.65)
+            draw_colored_polygon(PackedVector2Array([sa + Vector2(0, -18), sb + Vector2(0, -18), sb, sa]), Color("#b8301e") * _hl(4))
+            _text((sa + sb) / 2.0 + Vector2(0, -9), "QUÁN CƠM BẾP NHỎ", int(_s * 0.36) + 6, Color("#ffe27a"))
+        if done < 1:
+            _rubble([Vector2(1.5, 5.5), Vector2(4.2, 6.2), Vector2(6.4, 5.0), Vector2(2.8, 7.2)])
+
+    # ---- Khu 2: vườn rau
+    func _area_vuon() -> void:
+        if done < 1:
+            _weeds([Vector2(1, 1), Vector2(2.5, 3), Vector2(5, 2), Vector2(6, 5), Vector2(3, 6), Vector2(1.5, 7), Vector2(6.5, 7)])
+            _rubble([Vector2(4, 4)])
+        else:
+            _tile(0.2, 0.2, 7.6, 7.6, Color("#a77a48"))
+        if done >= 2:
+            for r in 4:
+                _box(0.6, 0.6 + r * 1.2, 3.4, 0.7, 0.2, Color("#6b4a2a"), Color("#5a3d22"), Color("#7a5530"))
+                for k in 6:
+                    var p := _iso(0.9 + k * 0.55, 0.95 + r * 1.2, 0.2)
+                    draw_circle(p + Vector2(0, -4), 6, Color("#4fbf4a") * _hl(1))
+        if done >= 3:
+            for px in [4.6, 6.0, 7.4]:
+                for py in [0.8, 3.2]:
+                    var b := _iso(px, py)
+                    draw_line(b, b + Vector2(0, -1.8 * _s), Color("#c9a24a"), 4)
+            _tile(4.6, 0.8, 2.8, 2.4, Color(0.3, 0.7, 0.3, 0.85) * _hl(2), 1.8)
+            for k in 5:
+                draw_circle(_iso(5 + k * 0.5, 2.0, 1.5), 5, Color("#e8d23a"))
+        if done >= 4:
+            var c := _iso(5.8, 5.6)
+            draw_rect(Rect2(c.x - 0.8 * _s, c.y - 1.0 * _s, 1.6 * _s, 1.0 * _s), Color("#9a9a9a") * _hl(3))
+            draw_circle(c + Vector2(0, -1.0 * _s), 0.8 * _s, Color("#b5b5b5"))
+            draw_circle(c + Vector2(0, -1.0 * _s), 0.6 * _s, Color("#3a7ab8"))
+            draw_line(c + Vector2(-0.9 * _s, -1.0 * _s), c + Vector2(-0.9 * _s, -2.2 * _s), Color("#7a5230"), 4)
+            draw_line(c + Vector2(0.9 * _s, -1.0 * _s), c + Vector2(0.9 * _s, -2.2 * _s), Color("#7a5230"), 4)
+            draw_line(c + Vector2(-0.9 * _s, -2.2 * _s), c + Vector2(0.9 * _s, -2.2 * _s), Color("#7a5230"), 4)
+        if done >= 5:
+            for i in 17:
+                var t := i / 16.0
+                for edge in [[Vector2(0, 8), Vector2(8, 8)], [Vector2(8, 0), Vector2(8, 8)]]:
+                    var a: Vector2 = edge[0]
+                    var bb: Vector2 = edge[1]
+                    var g := a.lerp(bb, t)
+                    var p := _iso(g.x, g.y)
+                    draw_line(p, p + Vector2(0, -0.9 * _s), Color("#d8b45a") * _hl(4), 4)
+        _tree(-0.3, 4.0, 1.2)
+
+    # ---- Khu 3: bến sông
+    func _area_ben() -> void:
+        draw_colored_polygon(PackedVector2Array([_iso(4.2, -0.4), _iso(8.4, -0.4), _iso(8.4, 8.4), _iso(4.2, 8.4)]), Color("#4aa3df"))
+        for k in 6:
+            draw_line(_iso(5, 1 + k * 1.2), _iso(5.8, 1 + k * 1.2), Color(1, 1, 1, 0.5), 2)
+        if done < 1:
+            _rubble([Vector2(1.5, 2), Vector2(3, 5), Vector2(2, 7)])
+            _weeds([Vector2(3.5, 1), Vector2(0.8, 4.5)])
+        else:
+            _tile(-0.4, -0.4, 4.6, 8.8, Color("#ecd59a"))
+        if done >= 2:
+            _box(3.6, 3.4, 4.8, 1.0, 0.25, Color("#d8b45a") * _hl(1), Color("#a88440"), Color("#c09a4a"), 0.3)
+            for k in 6:
+                var p := _iso(3.8 + k * 0.9, 3.4, 0.3)
+                draw_line(p, p + Vector2(0, 0.6 * _s), Color("#8a6a2a"), 3)
+        if done >= 3:
+            var c := _iso(6.3, 6.4)
+            draw_colored_polygon(PackedVector2Array([c + Vector2(-1.4 * _s, -0.2 * _s), c + Vector2(1.4 * _s, -0.2 * _s), c + Vector2(0.9 * _s, 0.4 * _s), c + Vector2(-0.9 * _s, 0.4 * _s)]), Color("#8a5a2a") * _hl(2))
+            draw_circle(c + Vector2(0.2 * _s, -0.7 * _s), 0.45 * _s, Color("#e9d49a"))
+        if done >= 4:
+            for p in [Vector2(0.4, 0.8), Vector2(0.4, 3.0), Vector2(0.4, 5.2), Vector2(0.4, 7.4)]:
+                var b := _iso(p.x, p.y)
+                draw_line(b, b + Vector2(0.2 * _s, -2.2 * _s), Color("#9a6a3a") * _hl(3), 6)
+                var tp := b + Vector2(0.2 * _s, -2.2 * _s)
+                for k in 5:
+                    var ang := -PI * 0.1 - PI * 0.8 * k / 4.0
+                    draw_line(tp, tp + Vector2(cos(ang), sin(ang) * 0.5 + 0.35) * 1.0 * _s, Color("#3f9a3a"), 5)
+        if done >= 5:
+            _box(2.2, 2.0, 1.4, 0.5, 0.45, Color("#c8c8c8") * _hl(4), Color("#9a9a9a"), Color("#b0b0b0"))
+            _box(2.2, 5.6, 1.4, 0.5, 0.45, Color("#c8c8c8") * _hl(4), Color("#9a9a9a"), Color("#b0b0b0"))
+
+    # ---- Khu 4: chợ quê
+    func _area_cho() -> void:
+        if done < 1:
+            _rubble([Vector2(1, 1.5), Vector2(4, 2), Vector2(6, 5), Vector2(2.5, 6)])
+            _weeds([Vector2(5, 7), Vector2(7, 2)])
+        else:
+            for i in 8:
+                for j in 8:
+                    _tile(i, j, 1, 1, Color("#d9d2c2") if (i + j) % 2 == 0 else Color("#c9c0ae"))
+        var stalls := [Vector2(0.8, 0.8), Vector2(3.4, 0.8), Vector2(6.0, 0.8), Vector2(0.8, 4.2), Vector2(6.0, 4.2)]
+        var awn := [Color("#e84a4a"), Color("#3aa0e8"), Color("#f5b82e"), Color("#5cc23a"), Color("#c36ad6")]
+        if done >= 2:
+            for s in stalls:
+                var v: Vector2 = s
+                _box(v.x, v.y, 1.6, 1.2, 0.6, Color("#c99a5a") * _hl(1), Color("#9a6a3a"), Color("#b07a40"))
+                for k in 3:
+                    draw_circle(_iso(v.x + 0.4 + k * 0.4, v.y + 0.6, 0.6) + Vector2(0, -4), 5, [Color("#ff6a3a"), Color("#8fd14a"), Color("#ffd23f")][k])
+        if done >= 3:
+            for i in stalls.size():
+                var v: Vector2 = stalls[i]
+                for pp in [Vector2(0, 1.2), Vector2(1.6, 1.2)]:
+                    var b := _iso(v.x + pp.x, v.y + pp.y)
+                    draw_line(b, b + Vector2(0, -1.5 * _s), Color("#7a5230"), 3)
+                _tile(v.x - 0.1, v.y - 0.1, 1.8, 1.4, (awn[i] as Color) * _hl(2), 1.5)
+        if done >= 4:
+            var c := _iso(3.8, 6.2)
+            draw_line(c + Vector2(-1.2 * _s, -1.2 * _s), c + Vector2(1.2 * _s, -1.4 * _s), Color("#b8863a") * _hl(3), 4)
+            for sx in [-1.0, 1.0]:
+                var bp := c + Vector2(sx * 1.1 * _s, -0.3 * _s)
+                draw_line(c + Vector2(sx * 1.1 * _s, -1.3 * _s), bp, Color("#7a5230"), 2)
+                draw_circle(bp, 0.35 * _s, Color("#d8b45a"))
+            draw_circle(c + Vector2(0, -1.6 * _s), 0.28 * _s, Color("#f6cfa8"))
+            draw_colored_polygon(PackedVector2Array([c + Vector2(0, -2.3 * _s), c + Vector2(-0.6 * _s, -1.75 * _s), c + Vector2(0.6 * _s, -1.75 * _s)]), Color("#e9d49a"))
+        if done >= 5:
+            var a := _iso(2.2, 8.2)
+            var b := _iso(5.8, 8.2)
+            draw_line(a, a + Vector2(0, -2.4 * _s), Color("#8a3a2a") * _hl(4), 8)
+            draw_line(b, b + Vector2(0, -2.4 * _s), Color("#8a3a2a") * _hl(4), 8)
+            draw_colored_polygon(PackedVector2Array([a + Vector2(-8, -2.4 * _s), b + Vector2(8, -2.4 * _s), b + Vector2(8, -2.0 * _s), a + Vector2(-8, -2.0 * _s)]), Color("#b8301e"))
+            _text((a + b) / 2.0 + Vector2(0, -2.2 * _s), "CHỢ QUÊ", int(_s * 0.4) + 8, Color("#ffe27a"))

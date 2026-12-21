@@ -14,13 +14,19 @@ extends CanvasLayer
 
 signal finished
 
-const DONE_PATH := "user://bep_nho_tutorial_done"
+## 21/12 tối (acc2): người hướng dẫn là bé NHI ANH, gọi người chơi là "mẹ" (game làm tặng vợ chủ).
+## Bản mới dùng file đánh dấu mới -> ai đã xem hướng dẫn cũ vẫn được Nhi Anh chào lại một lần.
+const DONE_PATH := "user://bep_nho_tutorial_nhianh_done"
 const STEPS := [
-    {"id": "spawn", "text": "Chạm vào MÁY ⚙ để lấy nguyên liệu (tốn 1 năng lượng)."},
-    {"id": "merge", "text": "Kéo 2 món GIỐNG NHAU, CÙNG CẤP chồng lên nhau để ghép thành món mới."},
-    {"id": "deliver", "text": "Khách đang chờ! Kéo đúng món khách cần thả vào thẻ khách để nhận xu."},
+    {"id": "intro", "tap": true, "text": "Chào mẹ, con là Nhi Anh, ba bắt con phải hướng dẫn cho mẹ cách chơi game này, giờ con sẽ hướng dẫn cho mẹ nhé!"},
+    {"id": "intro2", "tap": true, "text": "Đây là quán cơm của nhà mình nè mẹ. Quán đang hư hết rồi, mình phải nấu ăn kiếm xu để sửa lại cho đẹp nha!"},
+    {"id": "cook", "text": "Mẹ bấm NẤU ĂN để vào bếp nha!"},
+    {"id": "spawn", "text": "Mẹ chạm vào cái MÁY ⚙ để lấy nguyên liệu nè (tốn 1 năng lượng)."},
+    {"id": "merge", "text": "Hai món giống hệt nhau thì mẹ kéo chồng lên nhau để ghép thành món xịn hơn nha!"},
+    {"id": "deliver", "text": "Khách đang chờ kìa mẹ! Mẹ kéo đúng món khách muốn thả vào thẻ của khách để nhận xu."},
+    {"id": "home", "text": "Mẹ giỏi quá! Có xu rồi, mẹ bấm NHÀ HÀNG để về sửa quán nha."},
+    {"id": "build", "text": "Mẹ bấm NHIỆM VỤ rồi bấm BẮT ĐẦU để sửa quán nè. Hết năng lượng thì mẹ bấm CHỒNG để bóc lột ba nha, hihi!"},
 ]
-
 var _targets := {}
 var _step := -1
 var _root: Control
@@ -28,6 +34,11 @@ var _bubble: PanelContainer
 var _text: Label
 var _finger: Label
 var _skip: Button
+var _next: Button
+
+func _on_next() -> void:
+    if is_active():
+        notify(String(STEPS[_step]["id"]))
 var _bob: Tween
 
 func _init() -> void:
@@ -50,12 +61,30 @@ func _init() -> void:
     sb.content_margin_bottom = 8
     _bubble.add_theme_stylebox_override("panel", sb)
     _root.add_child(_bubble)
+    var row := HBoxContainer.new()
+    row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    row.add_theme_constant_override("separation", 10)
+    _bubble.add_child(row)
+    var face := TextureRect.new()
+    face.texture = load("res://assets/guide_nhi_anh.svg")
+    face.custom_minimum_size = Vector2(84, 84)
+    face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    face.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+    face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    row.add_child(face)
     var col := VBoxContainer.new()
     col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    _bubble.add_child(col)
+    row.add_child(col)
+    var who := Label.new()
+    who.text = "Nhi Anh"
+    who.add_theme_font_size_override("font_size", 14)
+    who.add_theme_color_override("font_color", Color("#e0507e"))
+    who.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    col.add_child(who)
     _text = Label.new()
     _text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _text.custom_minimum_size = Vector2(240, 0)
+    _text.custom_minimum_size = Vector2(230, 0)
     _text.add_theme_font_size_override("font_size", 15)
     _text.add_theme_color_override("font_color", Color("#2b2208"))
     _text.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -68,7 +97,22 @@ func _init() -> void:
     _skip.add_theme_color_override("font_color", Color("#8a6a2a"))
     _skip.size_flags_horizontal = Control.SIZE_SHRINK_END
     _skip.pressed.connect(skip)
-    col.add_child(_skip)
+    var brow := HBoxContainer.new()
+    brow.alignment = BoxContainer.ALIGNMENT_END
+    col.add_child(brow)
+    brow.add_child(_skip)
+    _next = Button.new()
+    _next.text = "Tiếp nha mẹ ▶"
+    _next.custom_minimum_size = Vector2(120, 40)
+    _next.add_theme_font_size_override("font_size", 15)
+    var ns := StyleBoxFlat.new()
+    ns.bg_color = Color("#ff86ad")
+    ns.set_corner_radius_all(12)
+    _next.add_theme_stylebox_override("normal", ns)
+    _next.add_theme_stylebox_override("hover", ns)
+    _next.add_theme_color_override("font_color", Color.WHITE)
+    _next.pressed.connect(_on_next)
+    brow.add_child(_next)
     _finger = Label.new()
     _finger.text = "👆"
     _finger.add_theme_font_size_override("font_size", 40)
@@ -116,7 +160,10 @@ func _finish() -> void:
     finished.emit()
 
 func _show_step() -> void:
-    _text.text = "Bước %d/%d · %s" % [_step + 1, STEPS.size(), STEPS[_step]["text"]]
+    _text.text = String(STEPS[_step]["text"])
+    var tap: bool = bool(STEPS[_step].get("tap", false))
+    _next.visible = tap
+    _finger.visible = not tap
     _root.visible = true
     _place.call_deferred()
 
