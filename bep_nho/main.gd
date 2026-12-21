@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 31
+const CURRENT_VERSION_CODE := 32
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -78,7 +78,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.7.5"
+const VERSION_NAME := "0.7.6"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -448,6 +448,7 @@ func _setup_network() -> void:
     add_child(shop)
     shop.setup(client_id)
     shop.granted.connect(_on_shop_granted)
+    shop.tired_changed.connect(_on_chong_tired)
     shop.update_failed.connect(_on_update_failed)
 
 func _load_or_create_client_id() -> String:
@@ -523,6 +524,20 @@ func _on_remote_state_conflict(remote_state: Dictionary, server_revision: int) -
     _write_local_save()
     _refresh()
     status_label.text = "Dọn 1 ô trống để đặt máy mới." if waiting else "Đã tải tiến trình mới hơn từ máy chủ."
+
+## Chồng hết hạn mức 2 giờ -> mọi ảnh chồng hoa mắt chóng mặt; hồi sức -> bình thường.
+func _on_chong_tired(tired: bool) -> void:
+    var D: GDScript = load("res://dizzy_fx.gd")
+    var targets: Array = [gift_button, shop.avatar() if shop != null else null, town.chong_button if town != null else null]
+    for t in targets:
+        if t == null:
+            continue
+        if tired:
+            D.attach(t)
+        else:
+            D.detach(t)
+    if tired and status_label != null:
+        status_label.text = "😵 Chồng đã kiệt sức rồi! 2 tiếng nữa mới bóc lột tiếp được nha."
 
 func _on_shop_granted(grant_id: String, energy_add: int, coins_add: int) -> void:
     if _shop_applied_grants.has(grant_id):

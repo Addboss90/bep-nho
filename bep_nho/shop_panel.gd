@@ -11,6 +11,20 @@ extends CanvasLayer
 
 signal granted(grant_id: String, energy_add: int, coins_add: int)
 signal update_failed(message: String)
+## true = chồng kiệt sức (hết hạn mức 2 giờ), false = hồi sức lại
+signal tired_changed(tired: bool)
+
+## ===== HẠN MỨC (máy chủ quyết, đây chỉ để hiện sẵn khi chưa hỏi được máy chủ) =====
+const LIMIT_COINS := 4000
+const LIMIT_ENERGY := 1000
+const QUOTA_PATH := "user://bep_nho_chong_suc.json"
+var coins_left := LIMIT_COINS
+var energy_left := LIMIT_ENERGY
+var reset_at := 0          # giờ máy chủ (unix) chồng hồi sức; 0 = chưa dùng gì trong 2 giờ này
+var _skew := 0             # giờ máy chủ - giờ máy
+var _was_tired := false
+var _qtick := 0.0
+var _http_status: HTTPRequest
 
 const SERVER_URL := "https://116.118.3.75:8301"
 const TLS_CERT_PATH := "res://server_cert.pem"
@@ -45,9 +59,16 @@ func _ready() -> void:
         _tls_ready = true
     else:
         push_error("shop_panel: không tải được %s (mã %d)." % [TLS_CERT_PATH, cert_error])
+    _http_status = HTTPRequest.new()
+    _http_status.timeout = 15.0
+    _http_status.request_completed.connect(_on_status)
+    add_child(_http_status)
+    if _tls_ready:
+        _http_status.set_tls_options(TLSOptions.client(cert))
     _build()
     _root.visible = false
     _load_pending()
+    _load_quota()
     if not _tls_ready:
         _status.text = "Thiếu chứng chỉ máy chủ"
         call_deferred("_report_missing_certificate")
@@ -57,11 +78,14 @@ func _report_missing_certificate() -> void:
 
 func setup(client_id: String) -> void:
     _client_id = client_id
+    request_status()
     if not _pending.is_empty():
         call_deferred("_retry_pending")
 
 func open() -> void:
     _status.text = "Miễn phí · chồng lo hết, chọn một gói" if _tls_ready else "Thiếu chứng chỉ máy chủ"
+    _show_quota()
+    request_status()
     _root.visible = true
     var panel: Control = _root.get_child(1)
     panel.pivot_offset = panel.size / 2
@@ -75,6 +99,11 @@ func close() -> void:
 var _chong_fx: Control
 
 func claim(pack_id: String) -> bool:
+    var want := _find(pack_id)
+    if not want.is_empty() and _pending.is_empty() and (int(want["energy"]) > energy_left or int(want["coins"]) > coins_left):
+        _show_quota()
+        _pop_label("Chồng kiệt sức 😵")
+        return false
     if _chong_fx != null:
         _chong_fx.call("cry")   # chồng khóc mỗi lần bị bóc lột (bấm liên tục thì chạy lại)
     if not _tls_ready:
@@ -115,6 +144,17 @@ func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
         _status.text = "Chưa kết nối được máy chủ (mã %d). Thử lại sau." % code
         return
     var data: Variant = JSON.parse_string(body.get_string_from_utf8())
+    if data is Dictionary:
+        _read_quota(data)
+    if data is Dictionary and str(data.get("error", "")) == "tired":
+        # hết hạn mức: bỏ gói đang chờ (không thử lại mãi), báo kiệt sức
+        var tg := str(data.get("grant_id", ""))
+        if _pending.has(tg):
+            _pending.erase(tg)
+            _write_pending()
+        _show_quota()
+        _pop_label("Chồng kiệt sức 😵")
+        return
     if not (data is Dictionary) or not bool(data.get("ok", false)):
         _status.text = "Máy chủ chưa duyệt gói này."
         return
@@ -127,6 +167,7 @@ func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
     var c := int(data.get("coins_add", pack["coins"]))
     granted.emit(gid, e, c)
     _status.text = "Đã bóc lột chồng %s!" % pack["title"]
+    _show_quota(false)
     _pop_label("+" + pack["title"])
 
 ## Chỉ xoá grant sau khi main đã lưu phần thưởng và grant_id trong save game.
@@ -247,8 +288,107 @@ func _build() -> void:
     box.add_child(close_b)
 
 func _set_buttons(on: bool) -> void:
-    for b in _buttons:
-        b.disabled = not on
+    for i in _buttons.size():
+        var p: Dictionary = PACKS[i]
+        var fits := int(p["energy"]) <= energy_left and int(p["coins"]) <= coins_left
+        _buttons[i].disabled = not on or not fits
+
+# ------------------------------------------------------------------ hạn mức 2 giờ
+
+func server_now() -> int:
+    return int(Time.get_unix_time_from_system()) + _skew
+
+func is_tired() -> bool:
+    var min_e := 999999
+    var min_c := 999999
+    for p in PACKS:
+        if int(p["energy"]) > 0:
+            min_e = mini(min_e, int(p["energy"]))
+        if int(p["coins"]) > 0:
+            min_c = mini(min_c, int(p["coins"]))
+    return reset_at > server_now() and energy_left < min_e and coins_left < min_c
+
+func request_status() -> void:
+    if not _tls_ready or _client_id.is_empty() or _http_status.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+        return
+    _http_status.request(SERVER_URL + "/api/v1/shop/status", PackedStringArray(["Content-Type: application/json"]),
+            HTTPClient.METHOD_POST, JSON.stringify({"client_id": _client_id}))
+
+func _on_status(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+    if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+        return
+    var data: Variant = JSON.parse_string(body.get_string_from_utf8())
+    if data is Dictionary:
+        _read_quota(data)
+        _show_quota(false)
+
+func _read_quota(d: Dictionary) -> void:
+    if not d.has("coins_left"):
+        return
+    if d.has("now"):
+        _skew = int(d["now"]) - int(Time.get_unix_time_from_system())
+    coins_left = clampi(int(d["coins_left"]), 0, LIMIT_COINS * 10)
+    energy_left = clampi(int(d["energy_left"]), 0, LIMIT_ENERGY * 10)
+    reset_at = int(d.get("reset_at", 0))
+    _save_quota()
+    _emit_tired()
+
+func _emit_tired() -> void:
+    var t := is_tired()
+    if t != _was_tired:
+        _was_tired = t
+        tired_changed.emit(t)
+
+## Chữ dưới các nút: còn bao nhiêu / bao lâu nữa hồi sức.
+func _show_quota(overwrite_status: bool = true) -> void:
+    _set_buttons(not _busy)
+    if _status == null:
+        return
+    var left := maxi(0, reset_at - server_now())
+    var hm := "%d giờ %02d phút" % [int(float(left) / 3600.0), int(float(left % 3600) / 60.0)]
+    if is_tired():
+        _status.text = "😵 Chồng đã kiệt sức rồi! Hồi sức sau %s." % hm
+    elif overwrite_status or reset_at > 0:
+        _status.text = "Chồng còn sức: %d xu · %d năng lượng" % [coins_left, energy_left] + ((" · hồi đủ sau " + hm) if reset_at > 0 else "")
+
+func _process(delta: float) -> void:
+    _qtick += delta
+    if _qtick < 1.0:
+        return
+    _qtick = 0.0
+    if reset_at > 0 and server_now() >= reset_at:
+        # hết 2 giờ: chồng hồi đủ sức
+        reset_at = 0
+        coins_left = LIMIT_COINS
+        energy_left = LIMIT_ENERGY
+        _save_quota()
+        request_status()
+    _emit_tired()
+    if _root != null and _root.visible and not _busy:
+        _show_quota(false)
+
+func _save_quota() -> void:
+    var f := FileAccess.open(QUOTA_PATH, FileAccess.WRITE)
+    if f != null:
+        f.store_string(JSON.stringify({"coins_left": coins_left, "energy_left": energy_left, "reset_at": reset_at, "skew": _skew}))
+
+func _load_quota() -> void:
+    if not FileAccess.file_exists(QUOTA_PATH):
+        return
+    var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(QUOTA_PATH))
+    if d is Dictionary:
+        _skew = int((d as Dictionary).get("skew", 0))
+        coins_left = int((d as Dictionary).get("coins_left", LIMIT_COINS))
+        energy_left = int((d as Dictionary).get("energy_left", LIMIT_ENERGY))
+        reset_at = int((d as Dictionary).get("reset_at", 0))
+        if reset_at > 0 and server_now() >= reset_at:
+            reset_at = 0
+            coins_left = LIMIT_COINS
+            energy_left = LIMIT_ENERGY
+    call_deferred("_emit_tired")
+
+func avatar() -> Control:
+    return _chong_fx.get_parent() as Control if _chong_fx != null else null
 
 func _pop_label(text: String) -> void:
     var l := Label.new()

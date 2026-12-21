@@ -17,6 +17,10 @@ KEY_PATH = ROOT / "server_key.pem"
 CLIENT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 GRANT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 SHOP_PACKS = {"energy_100": (100, 0), "energy_200": (200, 0), "coins_500": (0, 500)}
+# 22/12 chủ: mỗi 2 giờ chồng chỉ cho tối đa 4000 xu + 1000 năng lượng; hết thì "kiệt sức", 2 giờ sau hồi đủ.
+QUOTA_WINDOW = 2 * 60 * 60
+QUOTA_COINS = 4000
+QUOTA_ENERGY = 1000
 
 
 def utc_now():
@@ -40,10 +44,25 @@ def initialize_database():
                 except (json.JSONDecodeError, TypeError):
                     revision = 0
                 conn.execute("UPDATE saves SET save_revision=? WHERE client_id=?", (revision, client_id))
+        conn.execute("CREATE TABLE IF NOT EXISTS shop_window (client_id TEXT PRIMARY KEY, start_ts INTEGER NOT NULL, energy INTEGER NOT NULL, coins INTEGER NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS shop_claims (client_id TEXT NOT NULL, grant_id TEXT NOT NULL, pack_id TEXT NOT NULL, energy_add INTEGER NOT NULL, coins_add INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(client_id, grant_id))")
         conn.commit()
     finally:
         conn.close()
+
+
+def quota_state(conn, client_id, now):
+    """(start_ts, energy_used, coins_used) của cửa sổ 2 giờ hiện tại; hết hạn thì coi như mới (0, 0)."""
+    row = conn.execute("SELECT start_ts, energy, coins FROM shop_window WHERE client_id=?", (client_id,)).fetchone()
+    if row is None or now >= row[0] + QUOTA_WINDOW:
+        return None, 0, 0
+    return row[0], row[1], row[2]
+
+
+def quota_info(start, e_used, c_used):
+    return {"energy_left": max(0, QUOTA_ENERGY - e_used), "coins_left": max(0, QUOTA_COINS - c_used),
+            "reset_at": (start + QUOTA_WINDOW) if start is not None else 0,
+            "limit_energy": QUOTA_ENERGY, "limit_coins": QUOTA_COINS, "window": QUOTA_WINDOW}
 
 
 @contextmanager
@@ -182,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/v1/state", "/api/v1/shop/claim"):
+        if path not in ("/api/v1/state", "/api/v1/shop/claim", "/api/v1/shop/status"):
             self.send_json(404, {"error": "not found"}); return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -197,6 +216,11 @@ class Handler(BaseHTTPRequestHandler):
         client_id = request.get("client_id", "") if isinstance(request, dict) else ""
         if not isinstance(client_id, str) or not CLIENT_ID_RE.fullmatch(client_id):
             self.send_json(400, {"error": "invalid client_id"}); return
+        if path == "/api/v1/shop/status":
+            now = int(datetime.now(timezone.utc).timestamp())
+            with db_session() as conn:
+                start, e_used, c_used = quota_state(conn, client_id, now)
+            self.send_json(200, dict({"ok": True, "now": now}, **quota_info(start, e_used, c_used))); return
         if path == "/api/v1/shop/claim":
             grant_id, pack_id = request.get("grant_id", ""), request.get("pack", "")
             if not isinstance(grant_id, str) or not GRANT_ID_RE.fullmatch(grant_id):
@@ -204,10 +228,22 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(pack_id, str) or pack_id not in SHOP_PACKS:
                 self.send_json(400, {"error": "unknown pack"}); return
             energy_add, coins_add = SHOP_PACKS[pack_id]
+            now = int(datetime.now(timezone.utc).timestamp())
             with db_session() as conn:
-                conn.execute("INSERT INTO shop_claims(client_id,grant_id,pack_id,energy_add,coins_add,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(client_id,grant_id) DO NOTHING", (client_id, grant_id, pack_id, energy_add, coins_add, utc_now()))
                 row = conn.execute("SELECT pack_id,energy_add,coins_add FROM shop_claims WHERE client_id=? AND grant_id=?", (client_id, grant_id)).fetchone()
-            self.send_json(200, {"ok": True, "grant_id": grant_id, "pack": row[0], "energy_add": row[1], "coins_add": row[2]}); return
+                start, e_used, c_used = quota_state(conn, client_id, now)
+                if row is None:
+                    # gói mới: kiểm hạn mức 2 giờ trước khi ghi
+                    if e_used + energy_add > QUOTA_ENERGY or c_used + coins_add > QUOTA_COINS:
+                        self.send_json(200, dict({"ok": False, "error": "tired", "grant_id": grant_id, "now": now}, **quota_info(start, e_used, c_used))); return
+                    if start is None:
+                        start, e_used, c_used = now, 0, 0
+                    e_used += energy_add
+                    c_used += coins_add
+                    conn.execute("INSERT INTO shop_window(client_id,start_ts,energy,coins) VALUES(?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET start_ts=excluded.start_ts, energy=excluded.energy, coins=excluded.coins", (client_id, start, e_used, c_used))
+                    conn.execute("INSERT INTO shop_claims(client_id,grant_id,pack_id,energy_add,coins_add,created_at) VALUES(?,?,?,?,?,?)", (client_id, grant_id, pack_id, energy_add, coins_add, utc_now()))
+                    row = (pack_id, energy_add, coins_add)
+            self.send_json(200, dict({"ok": True, "grant_id": grant_id, "pack": row[0], "energy_add": row[1], "coins_add": row[2], "now": now}, **quota_info(start, e_used, c_used))); return
         state = request.get("state") if isinstance(request, dict) else None
         error = validate_state(state)
         if error:

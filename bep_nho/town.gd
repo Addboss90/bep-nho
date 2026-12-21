@@ -108,6 +108,7 @@ var _dlg_btn: Button
 var _dlg_msg: Label
 var _root: Control
 var pets: Control   # thú cưng đồng hành (pets.gd)
+var chong_button: Button   # nút Chồng góc trên (chóng mặt khi chồng kiệt sức)
 
 
 func _init() -> void:
@@ -263,6 +264,7 @@ func _build() -> void:
     shop_b.add_theme_constant_override("icon_max_width", 34)
     shop_b.custom_minimum_size = Vector2(96, 46)
     shop_b.pressed.connect(func() -> void: shop_pressed.emit())
+    chong_button = shop_b
     top.add_child(shop_b)
 
     _area_lbl = Label.new()

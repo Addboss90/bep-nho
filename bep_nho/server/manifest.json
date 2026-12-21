@@ -1,7 +1,7 @@
 {
-    "version_code":  31,
-    "version_name":  "0.7.5",
+    "version_code":  32,
+    "version_name":  "0.7.6",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "1d4837abdc1dcbbe88fdf2ca5040aae25e3aaa5b1df5b7aa5abd83c9a69be12f",
-    "notes":  "Nút KHO dùng ảnh nhà kho vẽ mới."
+    "sha256":  "6deb16516831b97fa0a66a85f840ecd7380b3d085a2a921300570174e6d8f2af",
+    "notes":  "Tiếng búa gõ rõ (bỏ máy khoan); chồng chỉ cho 4000 xu + 1000 năng lượng mỗi 2 giờ, hết thì kiệt sức chóng mặt."
 }

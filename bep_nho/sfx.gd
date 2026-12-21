@@ -38,7 +38,7 @@ func _ready() -> void:
     # Muốn dùng file thật: đặt assets/sfx/applause.ogg (hoặc .wav / .mp3) là tự dùng file đó.
     _streams["applause"] = _applause_stream()
     _streams["levelup"] = _streams["applause"]
-    # 22/12 chủ: mỗi lần bấm xây = tiếng công trường (búa gõ gỗ + máy khoan đan xen), dài bằng hoạt cảnh xây.
+    # 22/12 chủ: mỗi lần bấm xây = tiếng búa gõ gỗ rõ (không máy khoan), dài bằng hoạt cảnh xây.
     # Muốn dùng file thật: đặt assets/sfx/build.ogg (hoặc .wav / .mp3).
     _streams["build"] = _file_or("build", _construction())
     _streams["gift"] = _tone([[523.0, 523.0, 0.08, "sine", 0.5], [784.0, 784.0, 0.08, "sine", 0.5], [1046.0, 1046.0, 0.08, "sine", 0.5], [1568.0, 1568.0, 0.22, "sine", 0.5]])
@@ -72,10 +72,9 @@ func _file_or(base: String, fallback: AudioStream) -> AudioStream:
             return load(f)
     return fallback
 
-## ~2,5 giây tiếng công trường:
-##  - búa gõ gỗ: tiếng "cộc" = cú click nhiễu rất ngắn + 2 cộng hưởng gỗ (~190 Hz, ~620 Hz) tắt nhanh, gõ theo nhịp hơi lệch;
-##  - máy khoan: tiếng ù động cơ (răng cưa ~95 Hz rung) + tiếng rít mũi khoan (~1,1 kHz lên xuống) + nhiễu,
-##    chạy 2 đợt xen giữa các nhát búa, có mở/tắt máy (vút lên, tắt dần).
+## ~2,5 giây tiếng búa đóng đinh vào gỗ (22/12 chủ: bỏ máy khoan, búa phải gõ rõ):
+##  mỗi nhát "CỘC" = tiếng chát đầu búa (nhiễu rất ngắn, sáng) + thân gỗ ngân (3 cộng hưởng 210/520/1300 Hz tắt nhanh)
+##  + chút "keng" kim loại của đầu đinh (2,9 kHz, cực ngắn) + tiếng dội phòng nhỏ. Nhịp 2 tràng: cộc-cộc-cộc ... cộc-cộc-CỘC.
 func _construction() -> AudioStreamWAV:
     var dur := 2.5
     var n := int(dur * RATE)
@@ -83,50 +82,40 @@ func _construction() -> AudioStreamWAV:
     buf.resize(n)
     var rng := RandomNumberGenerator.new()
     rng.seed = 2212
-    # búa: 2 tràng gõ
-    var hits := [0.05, 0.33, 0.6, 0.86, 1.55, 1.78, 2.02, 2.25]
+    var hits := [[0.06, 0.85], [0.42, 0.9], [0.78, 1.0], [1.36, 0.85], [1.70, 0.9], [2.02, 1.0], [2.24, 1.0]]
     for h in hits:
-        var s0 := int((float(h) + rng.randf_range(-0.02, 0.02)) * RATE)
-        var amp := rng.randf_range(0.75, 1.0)
-        var f1 := rng.randf_range(170.0, 210.0)
-        var f2 := rng.randf_range(560.0, 680.0)
-        var hl := int(0.18 * RATE)
+        var s0 := int(float(h[0]) * RATE)
+        var amp := float(h[1])
+        var detune := rng.randf_range(0.95, 1.05)
+        var hl := int(0.22 * RATE)
+        var hp := 0.0
+        var prev := 0.0
         for i in hl:
             var k := s0 + i
             if k >= n:
                 break
             var t := float(i) / RATE
-            var click := rng.randf_range(-1.0, 1.0) * exp(-t / 0.0025) * 0.9
-            var body := sin(TAU * f1 * t) * exp(-t / 0.045) * 0.8 + sin(TAU * f2 * t) * exp(-t / 0.02) * 0.45
-            buf[k] += (click + body) * amp
-    # máy khoan: 2 đợt
-    for seg in [[0.95, 1.5], [2.3, 2.5]]:
-        var a := int(float(seg[0]) * RATE)
-        var b := mini(int(float(seg[1]) * RATE), n)
-        var ph1 := 0.0
-        var ph2 := 0.0
-        var lp := 0.0
-        for k in range(a, b):
-            var t := float(k - a) / RATE
-            var L := float(b - a) / RATE
-            var spin := clampf(t / 0.08, 0.0, 1.0) * clampf((L - t) / 0.12, 0.0, 1.0)
-            var fm := 95.0 * (0.7 + 0.3 * spin) + 4.0 * sin(TAU * 31.0 * t)
-            ph1 += TAU * fm / RATE
-            var saw := 2.0 * (fmod(ph1 / TAU, 1.0)) - 1.0
-            var fw := 1050.0 + 180.0 * sin(TAU * 3.0 * t) * spin
-            ph2 += TAU * fw / RATE
-            lp += 0.35 * (rng.randf_range(-1.0, 1.0) - lp)
-            buf[k] += (saw * 0.32 + sin(ph2) * 0.16 + lp * 0.22) * spin
-    # chuẩn hoá + tắt dần cuối
+            var nz := rng.randf_range(-1.0, 1.0)
+            hp = 0.6 * (hp + nz - prev)   # lọc cao: tiếng chát sáng
+            prev = nz
+            var smack := hp * exp(-t / 0.004) * 1.1
+            var wood := sin(TAU * 210.0 * detune * t) * exp(-t / 0.05) * 0.9 \
+                    + sin(TAU * 520.0 * detune * t) * exp(-t / 0.03) * 0.55 \
+                    + sin(TAU * 1300.0 * detune * t) * exp(-t / 0.012) * 0.35
+            var nail := sin(TAU * 2900.0 * t) * exp(-t / 0.006) * 0.25
+            var attack := clampf(t / 0.0008, 0.0, 1.0)
+            buf[k] += (smack + wood + nail) * amp * attack
+    # dội phòng nhỏ cho tiếng có không gian
+    var d := int(0.06 * RATE)
+    for i in range(n - 1, d - 1, -1):
+        buf[i] += buf[i - d] * 0.18
     var peak := 0.001
     for i in n:
         peak = maxf(peak, absf(buf[i]))
     var data := PackedByteArray()
     data.resize(n * 2)
     for i in n:
-        var t := float(i) / RATE
-        var env := clampf((dur - t) / 0.15, 0.0, 1.0)
-        data.encode_s16(i * 2, int(clampf(buf[i] / peak * 0.8 * env, -1.0, 1.0) * 32767.0))
+        data.encode_s16(i * 2, int(clampf(buf[i] / peak * 0.9, -1.0, 1.0) * 32767.0))
     var w := AudioStreamWAV.new()
     w.format = AudioStreamWAV.FORMAT_16_BITS
     w.mix_rate = RATE
