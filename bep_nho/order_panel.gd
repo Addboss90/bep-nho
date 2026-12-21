@@ -82,7 +82,7 @@ func _tap_ready(i: int) -> void:
 func _init() -> void:
     _rng.randomize()
     var sb := StyleBoxFlat.new()
-    sb.bg_color = Color("#273548")
+    sb.bg_color = Color("#bfe3f0")   # dải khách sáng kiểu game gốc
     sb.set_corner_radius_all(14)
     sb.content_margin_left = 8
     sb.content_margin_right = 8
@@ -95,7 +95,7 @@ func _init() -> void:
     for i in SLOTS:
         var card := PanelContainer.new()
         card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        card.custom_minimum_size = Vector2(0, 92)
+        card.custom_minimum_size = Vector2(0, 118)
         card.set_drag_forwarding(Callable(), Callable(self, "_can_drop").bind(i), Callable(self, "_drop").bind(i))
         row.add_child(card)
         _cards.append(card)
@@ -219,8 +219,11 @@ func _redraw_all() -> void:
 
 func _card_style(border: Color, width: int) -> StyleBoxFlat:
     var sb := StyleBoxFlat.new()
-    sb.bg_color = Color("#1e2b3b")
-    sb.set_corner_radius_all(10)
+    sb.bg_color = Color("#fff7ea")
+    sb.set_corner_radius_all(14)
+    sb.shadow_color = Color(0, 0, 0, 0.12)
+    sb.shadow_size = 3
+    sb.shadow_offset = Vector2(0, 2)
     sb.border_color = border
     sb.set_border_width_all(width)
     sb.content_margin_left = 4
@@ -231,7 +234,7 @@ func _card_style(border: Color, width: int) -> StyleBoxFlat:
 
 func _set_glow(i: int, on: bool) -> void:
     if i < _cards.size():
-        _cards[i].add_theme_stylebox_override("panel", _card_style(OK_COLOR if on else Color("#3a4d63"), 3 if on else 1))
+        _cards[i].add_theme_stylebox_override("panel", _card_style(Color("#3fc36a") if on else Color("#f0d9b5"), 3 if on else 2))
 
 func _redraw(i: int) -> void:
     if _game == null or i >= _cards.size():
@@ -256,7 +259,7 @@ func _redraw(i: int) -> void:
     if ResourceLoader.exists(av_path):
         var av := TextureRect.new()
         av.texture = load(av_path)
-        av.custom_minimum_size = Vector2(40, 40)
+        av.custom_minimum_size = Vector2(58, 58)   # ảnh khách to, rõ mặt
         av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -282,7 +285,14 @@ func _redraw(i: int) -> void:
     nm.text = who[0]
     nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     nm.add_theme_font_size_override("font_size", 12)
-    nm.add_theme_color_override("font_color", Color("#9bb6c6"))
+    nm.add_theme_color_override("font_color", Color.WHITE)
+    var ns := StyleBoxFlat.new()   # nhãn tên xanh bo tròn
+    ns.bg_color = Color("#3d8fd6")
+    ns.set_corner_radius_all(9)
+    ns.content_margin_left = 8
+    ns.content_margin_right = 8
+    nm.add_theme_stylebox_override("normal", ns)
+    nm.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
     box.add_child(nm)
     var want := HBoxContainer.new()
@@ -301,14 +311,14 @@ func _redraw(i: int) -> void:
     var tl := Label.new()
     tl.text = " cấp %d" % o["tier"]
     tl.add_theme_font_size_override("font_size", 13)
-    tl.add_theme_color_override("font_color", Color("#fff2d8"))
+    tl.add_theme_color_override("font_color", Color("#5a3a1a"))
     tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
     want.add_child(tl)
     var rw := Label.new()
     rw.text = "+%d xu" % (6 + o["tier"] * 6)
     rw.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     rw.add_theme_font_size_override("font_size", 12)
-    rw.add_theme_color_override("font_color", Color("#f1b85b"))
+    rw.add_theme_color_override("font_color", Color("#d9822b"))
     rw.mouse_filter = Control.MOUSE_FILTER_IGNORE
     box.add_child(rw)
     var ok_b := Button.new()
