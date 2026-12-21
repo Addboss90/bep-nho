@@ -174,6 +174,7 @@ func _build() -> void:
     _scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _scene.mouse_filter = Control.MOUSE_FILTER_STOP
     _scene.view_changed.connect(_place_hammer)
+    _scene.locked_tapped.connect(_toast)
     _root.add_child(_scene)
 
     # thanh trên: năng lượng · xu · Chồng
@@ -438,6 +439,37 @@ func _do_build() -> void:
 
 
 ## Có bản mới: hiện nút cam dưới tên khu (bấm -> main tự tải trong game).
+## Thông báo nổi ngắn giữa màn (vd "Khu đang quy hoạch" khi chạm/xây vào đất khóa).
+func _toast(msg: String) -> void:
+    if _root == null:
+        return
+    var old := _root.get_node_or_null("Toast")
+    if old != null:
+        old.queue_free()
+    var l := Label.new()
+    l.name = "Toast"
+    l.text = "🔒 " + msg
+    l.add_theme_font_size_override("font_size", 17)
+    l.add_theme_color_override("font_color", Color("#7a4b22"))
+    var sb := StyleBoxFlat.new()
+    sb.bg_color = Color("#fff6e3")
+    sb.border_color = Color("#c08a52")
+    sb.set_border_width_all(2)
+    sb.set_corner_radius_all(14)
+    sb.content_margin_left = 16
+    sb.content_margin_right = 16
+    sb.content_margin_top = 8
+    sb.content_margin_bottom = 8
+    l.add_theme_stylebox_override("normal", sb)
+    l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _root.add_child(l)
+    l.reset_size()
+    l.position = Vector2((_root.size.x - l.size.x) * 0.5, _root.size.y * 0.3)
+    var tw := l.create_tween()
+    tw.tween_interval(1.4)
+    tw.tween_property(l, "modulate:a", 0.0, 0.4)
+    tw.tween_callback(l.queue_free)
+
 func set_update(version_name: String) -> void:
     if _root == null:
         return
@@ -547,6 +579,143 @@ const BUILD_ANIM := 2.6
 
 class TownScene extends Control:
     signal view_changed
+    signal locked_tapped(name: String)
+    ## ===== CẤU HÌNH BẢN ĐỒ KHU NHÀ HÀNG (đơn vị = ô lưới isometric, 1 ô ~ _s điểm ảnh) =====
+    ## - Khu đang xây hiện tại luôn là ô "open" đầu tiên (gx -0.4, gy -0.4, rộng 8.8): KHÔNG dời, công trình cũ vẽ theo nó.
+    ## - Thêm khu đất mới: thêm 1 dòng vào "plots" (gx, gy = góc trên; w, d = rộng, sâu; open = đã mở hay chưa).
+    ## - Mở khóa 1 khu: đổi "open": false thành true. Khu đóng thì không xây được, chạm vào sẽ báo "Khu đang quy hoạch".
+    ## - Chiều rộng / cao bản đồ = "world" (khung kéo xem tối đa, tính bằng ô). Kéo được tới mép world rồi dừng.
+    const MAP_CONFIG := {
+        "world": Rect2(-15.0, -15.0, 38.0, 30.0),   # x, y, rộng, cao (ô) — chỉnh để bản đồ to/nhỏ hơn
+        "plots": [
+            {"gx": -0.4, "gy": -0.4, "w": 8.8, "d": 8.8, "open": true, "name": "Khu đang xây"},
+            {"gx": 11.2, "gy": -0.4, "w": 8.8, "d": 8.8, "open": false, "name": "Khu đang quy hoạch"},
+            {"gx": -12.0, "gy": -0.4, "w": 8.8, "d": 8.8, "open": false, "name": "Khu đang quy hoạch"},
+            {"gx": -0.4, "gy": -13.2, "w": 8.8, "d": 8.8, "open": false, "name": "Khu đang quy hoạch"},
+            {"gx": 11.2, "gy": -13.2, "w": 8.8, "d": 8.8, "open": false, "name": "Khu đang quy hoạch"},
+        ],
+    }
+    var _pulse := {}          # khu khóa -> độ nảy biển báo (0..1) khi vừa kéo tới / vừa chạm
+    var _seen := {}
+    var _press_at := Vector2(-1, -1)
+    var _moved := 0.0
+
+    func is_plot_open(i: int) -> bool:
+        var plots: Array = MAP_CONFIG["plots"]
+        return i >= 0 and i < plots.size() and bool(plots[i]["open"])
+
+    ## Ô lưới (gx, gy) thuộc khu nào (-1 = ngoài các khu).
+    func plot_at_grid(g: Vector2) -> int:
+        var plots: Array = MAP_CONFIG["plots"]
+        for i in plots.size():
+            var pl: Dictionary = plots[i]
+            if Rect2(float(pl["gx"]), float(pl["gy"]), float(pl["w"]), float(pl["d"])).has_point(g):
+                return i
+        return -1
+
+    func screen_to_grid(p: Vector2) -> Vector2:
+        _layout()
+        var v := (p - _o) / _s
+        return Vector2((v.x + 2.0 * v.y) * 0.5, (2.0 * v.y - v.x) * 0.5)
+
+    ## Có được xây tại điểm màn hình này không (khu khóa -> không).
+    func can_build_at(p: Vector2) -> bool:
+        var i := plot_at_grid(screen_to_grid(p))
+        return i >= 0 and is_plot_open(i)
+
+    func _tap(p: Vector2) -> void:
+        var i := plot_at_grid(screen_to_grid(p))
+        if i >= 0 and not is_plot_open(i):
+            _bump(i)
+            locked_tapped.emit(String(MAP_CONFIG["plots"][i]["name"]))
+
+    func _bump(i: int) -> void:
+        _pulse[i] = 1.0
+        var tw := create_tween()
+        tw.tween_method(func(v: float) -> void:
+            _pulse[i] = v
+            queue_redraw(), 1.0, 0.0, 0.6)
+
+    func _check_seen() -> void:
+        # khu khóa vừa lọt vào màn hình -> biển báo nảy nhẹ 1 lần
+        var plots: Array = MAP_CONFIG["plots"]
+        var view := Rect2(Vector2.ZERO, size)
+        for i in plots.size():
+            if is_plot_open(i):
+                continue
+            var pl: Dictionary = plots[i]
+            var inside := view.has_point(_iso(float(pl["gx"]) + float(pl["w"]) * 0.5, float(pl["gy"]) + float(pl["d"]) * 0.5))
+            if inside and not _seen.get(i, false):
+                _bump(i)
+            _seen[i] = inside
+
+    func _draw_locked_plots() -> void:
+        var plots: Array = MAP_CONFIG["plots"]
+        for i in plots.size():
+            if is_plot_open(i):
+                continue
+            var pl: Dictionary = plots[i]
+            var gx := float(pl["gx"])
+            var gy := float(pl["gy"])
+            var pw := float(pl["w"])
+            var pd := float(pl["d"])
+            # nền đất trống hơi nhạt + mép đất
+            _tile(gx + 0.3, gy + 0.6, pw, pd, Color(0, 0, 0, 0.1))
+            _tile(gx, gy, pw, pd, Color("#d8c08e"))
+            _quad(_iso(gx, gy + pd), _iso(gx + pw, gy + pd), _iso(gx + pw, gy + pd, -0.3), _iso(gx, gy + pd, -0.3), Color("#a8875a"))
+            _quad(_iso(gx + pw, gy), _iso(gx + pw, gy + pd), _iso(gx + pw, gy + pd, -0.3), _iso(gx + pw, gy, -0.3), Color("#b8946a"))
+            # vài vạch cọc quy hoạch trên đất
+            for k in 3:
+                var sp := _iso(gx + pw * (0.25 + k * 0.25), gy + pd * 0.5)
+                draw_line(sp, sp + Vector2(0, -0.5 * _s), Color("#8a6a42"), maxf(1.5, _s * 0.06))
+                draw_colored_polygon(PackedVector2Array([sp + Vector2(0, -0.5 * _s), sp + Vector2(0.3 * _s, -0.42 * _s), sp + Vector2(0, -0.34 * _s)]), Color("#ff8a65"))
+            # hàng rào gỗ quanh khu + dây cảnh báo vàng-đen
+            var corners := [Vector2(gx, gy), Vector2(gx + pw, gy), Vector2(gx + pw, gy + pd), Vector2(gx, gy + pd)]
+            for e in 4:
+                var a: Vector2 = corners[e]
+                var b: Vector2 = corners[(e + 1) % 4]
+                var n := 8
+                for k in n + 1:
+                    var q: Vector2 = a.lerp(b, float(k) / n)
+                    var bp := _iso(q.x, q.y)
+                    draw_line(bp, bp + Vector2(0, -0.55 * _s), Color("#9b6b3c"), maxf(2.0, _s * 0.09))
+                    draw_circle(bp + Vector2(0, -0.56 * _s), maxf(1.0, _s * 0.05), Color("#c08a52"))
+                var lw := maxf(2.0, _s * 0.08)
+                draw_line(_iso(a.x, a.y, 0.42), _iso(b.x, b.y, 0.42), Color("#f6c945"), lw)
+                for k in 8:
+                    var t0 := (k + 0.25) / 8.0
+                    var t1 := (k + 0.6) / 8.0
+                    var q0: Vector2 = a.lerp(b, t0)
+                    var q1: Vector2 = a.lerp(b, t1)
+                    draw_line(_iso(q0.x, q0.y, 0.42), _iso(q1.x, q1.y, 0.42), Color("#3b3326"), lw)
+                draw_line(_iso(a.x, a.y, 0.22), _iso(b.x, b.y, 0.22), Color("#b98552"), maxf(1.5, _s * 0.06))
+            # biển báo + ổ khóa ở giữa khu (nảy nhẹ khi vừa tới / vừa chạm)
+            var bump := float(_pulse.get(i, 0.0))
+            var c := _iso(gx + pw * 0.5, gy + pd * 0.5) + Vector2(0, -sin(bump * PI) * 0.6 * _s)
+            draw_line(c, c + Vector2(0, -1.3 * _s), Color("#7a5230"), maxf(3.0, _s * 0.14))
+            var fs := int(clampf(_s * 0.42, 11.0, 22.0))
+            var f := ThemeDB.fallback_font
+            var label := String(pl["name"])
+            var tw := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+            var board := Rect2(c + Vector2(-tw * 0.5 - fs * 1.9, -1.3 * _s - fs * 1.9), Vector2(tw + fs * 2.6, fs * 1.9))
+            var sb := StyleBoxFlat.new()
+            sb.bg_color = Color("#fff6e3")
+            sb.border_color = Color("#c08a52")
+            sb.set_border_width_all(int(maxf(2.0, fs * 0.16)))
+            sb.set_corner_radius_all(int(fs * 0.6))
+            sb.shadow_color = Color(0, 0, 0, 0.2)
+            sb.shadow_size = 4
+            sb.shadow_offset = Vector2(0, 2)
+            draw_style_box(sb, board)
+            # ổ khóa nhỏ
+            var lc := board.position + Vector2(fs * 1.05, board.size.y * 0.56)
+            draw_arc(lc + Vector2(0, -fs * 0.28), fs * 0.26, PI, TAU, 12, Color("#8a8f99"), maxf(2.0, fs * 0.12))
+            var lb := StyleBoxFlat.new()
+            lb.bg_color = Color("#f2b33d")
+            lb.set_corner_radius_all(int(fs * 0.14))
+            draw_style_box(lb, Rect2(lc + Vector2(-fs * 0.38, -fs * 0.3), Vector2(fs * 0.76, fs * 0.62)))
+            draw_circle(lc + Vector2(0, -fs * 0.02), fs * 0.08, Color("#6b4a1f"))
+            draw_string(f, Vector2(board.position.x + fs * 1.8, board.position.y + board.size.y * 0.5 + fs * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#7a4b22"))
     ## Hoạt cảnh xây (0..1), -1 = không chạy.
     var build_t := -1.0:
         set(v):
@@ -650,14 +819,36 @@ class TownScene extends Control:
         _clamp_pan()
 
     func _clamp_pan() -> void:
-        var lim := size * 0.5 * maxf(zoom, 1.0)
-        pan = pan.clamp(-lim, lim)
+        # world (MAP_CONFIG) -> khung điểm ảnh quanh gốc _o; tâm màn hình không được ra ngoài khung đó
+        _layout()
+        var wr: Rect2 = MAP_CONFIG["world"]
+        var lo := Vector2(INF, INF)
+        var hi := Vector2(-INF, -INF)
+        for g in [wr.position, Vector2(wr.end.x, wr.position.y), wr.end, Vector2(wr.position.x, wr.end.y)]:
+            var v := Vector2((g.x - g.y) * _s, (g.x + g.y) * _s * 0.5)
+            lo = lo.min(v)
+            hi = hi.max(v)
+        var base := _o - pan
+        var c := size * 0.5
+        var pmin := c - base - hi
+        var pmax := c - base - lo
+        pan = Vector2(clampf(pan.x, minf(pmin.x, pmax.x), maxf(pmin.x, pmax.x)), clampf(pan.y, minf(pmin.y, pmax.y), maxf(pmin.y, pmax.y)))
+        _layout()
+        _check_seen()
         queue_redraw()
         view_changed.emit()
 
     func _gui_input(e: InputEvent) -> void:
         if preview:
             return
+        if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and not DisplayServer.is_touchscreen_available():
+            var ml := e as InputEventMouseButton
+            if ml.pressed:
+                _press_at = ml.position
+                _moved = 0.0
+            elif _press_at.x >= 0.0 and _moved < 12.0:
+                _tap(ml.position)
+                _press_at = Vector2(-1, -1)
         if e is InputEventMouseButton:
             var mb := e as InputEventMouseButton
             if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -671,8 +862,14 @@ class TownScene extends Control:
             var st := e as InputEventScreenTouch
             if st.pressed:
                 _touches[st.index] = st.position
+                if _touches.size() == 1:
+                    _press_at = st.position
+                    _moved = 0.0
             else:
                 _touches.erase(st.index)
+                if _touches.is_empty() and _press_at.x >= 0.0 and _moved < 12.0:
+                    _tap(st.position)
+                _press_at = Vector2(-1, -1)
             _pinch_d = 0.0
         elif e is InputEventScreenDrag:
             var sd := e as InputEventScreenDrag
@@ -687,9 +884,11 @@ class TownScene extends Control:
                 _pinch_d = d
             else:
                 pan += sd.relative
+                _moved += sd.relative.length()
                 _clamp_pan()
         elif e is InputEventMouseMotion and (e as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT and not DisplayServer.is_touchscreen_available():
             pan += (e as InputEventMouseMotion).relative
+            _moved += (e as InputEventMouseMotion).relative.length()
             _clamp_pan()
 
     func _iso(gx: float, gy: float, gz: float = 0.0) -> Vector2:
@@ -737,12 +936,15 @@ class TownScene extends Control:
             draw_circle(pp, rng.randf_range(24, 70), Color("#8fd66a") if i % 2 == 0 else Color("#74bd52"))
         if not preview:
             # vỉa hè + đường nhựa + vạch + đèn đường
-            draw_colored_polygon(PackedVector2Array([_iso(-8, -3.0), _iso(16, -3.0), _iso(16, -0.6), _iso(-8, -0.6)]), Color("#f1c9c9"))
-            draw_colored_polygon(PackedVector2Array([_iso(-8, -2.6), _iso(16, -2.6), _iso(16, -1.0), _iso(-8, -1.0)]), Color("#7d808a"))
-            draw_line(_iso(-8, -1.0), _iso(16, -1.0), Color("#e8e2d6"), 3)
-            draw_line(_iso(-8, -2.6), _iso(16, -2.6), Color("#e8e2d6"), 3)
-            for i in 12:
-                draw_line(_iso(-7 + i * 2.0, -1.8), _iso(-6.2 + i * 2.0, -1.8), Color("#ffffff"), 3)
+            var wr: Rect2 = MAP_CONFIG["world"]
+            var rx0 := wr.position.x
+            var rx1 := wr.end.x
+            draw_colored_polygon(PackedVector2Array([_iso(rx0, -3.0), _iso(rx1, -3.0), _iso(rx1, -0.6), _iso(rx0, -0.6)]), Color("#f1c9c9"))
+            draw_colored_polygon(PackedVector2Array([_iso(rx0, -2.6), _iso(rx1, -2.6), _iso(rx1, -1.0), _iso(rx0, -1.0)]), Color("#7d808a"))
+            draw_line(_iso(rx0, -1.0), _iso(rx1, -1.0), Color("#e8e2d6"), 3)
+            draw_line(_iso(rx0, -2.6), _iso(rx1, -2.6), Color("#e8e2d6"), 3)
+            for i in int((rx1 - rx0) / 2.0):
+                draw_line(_iso(rx0 + 1 + i * 2.0, -1.8), _iso(rx0 + 1.8 + i * 2.0, -1.8), Color("#ffffff"), 3)
             for i in 5:
                 var lp := _iso(-2 + i * 3.5, -0.75)
                 draw_line(lp, lp + Vector2(0, -1.6 * _s), Color("#2f5a4a"), 3)
@@ -754,12 +956,12 @@ class TownScene extends Control:
                 draw_circle(hp + Vector2(0, -0.25 * _s), 0.34 * _s, Color("#3e9a3a"))
                 draw_circle(hp + Vector2(-0.1 * _s, -0.36 * _s), 0.16 * _s, Color("#5cb84a"))
             # bãi cát + vỏ sò + sông có sóng
-            draw_colored_polygon(PackedVector2Array([_iso(-8, 8.8), _iso(16, 8.8), _iso(16, 10.2), _iso(-8, 10.2)]), Color("#f5dc9a"))
+            draw_colored_polygon(PackedVector2Array([_iso(rx0, 8.8), _iso(rx1, 8.8), _iso(rx1, 10.2), _iso(rx0, 10.2)]), Color("#f5dc9a"))
             for i in 9:
                 var sp := _iso(-2 + i * 1.7, 9.4 + (i % 3) * 0.2)
                 draw_circle(sp, 3, Color("#ffd8d0"))
-            draw_colored_polygon(PackedVector2Array([_iso(-8, 10.2), _iso(16, 10.2), _iso(16, 40), _iso(-8, 40)]), Color("#3f9be0"))
-            draw_colored_polygon(PackedVector2Array([_iso(-8, 10.2), _iso(16, 10.2), _iso(16, 10.9), _iso(-8, 10.9)]), Color("#7cc7f2"))
+            draw_colored_polygon(PackedVector2Array([_iso(rx0, 10.2), _iso(rx1, 10.2), _iso(rx1, 40), _iso(rx0, 40)]), Color("#3f9be0"))
+            draw_colored_polygon(PackedVector2Array([_iso(rx0, 10.2), _iso(rx1, 10.2), _iso(rx1, 10.9), _iso(rx0, 10.9)]), Color("#7cc7f2"))
             for i in 18:
                 var wp := _iso(-4 + (i % 6) * 3.0 + int(i / 6.0) * 1.2, 11.5 + int(i / 6.0) * 1.6)
                 draw_arc(wp, 0.35 * _s, PI * 1.1, PI * 1.9, 8, Color(1, 1, 1, 0.55), 2)
@@ -770,6 +972,8 @@ class TownScene extends Control:
             for i in 30:
                 var fp := Vector2(rng.randf() * w, rng.randf() * h)
                 draw_circle(fp, 3, [Color("#ff8fb1"), Color("#fff176"), Color("#ffffff")][i % 3])
+        if not preview:
+            _draw_locked_plots()
         # nền đất của khu (có bóng)
         _tile(-0.1, 0.2, 8.8, 8.8, Color(0, 0, 0, 0.15))
         _tile(-0.4, -0.4, 8.8, 8.8, Color("#c9a86a"))

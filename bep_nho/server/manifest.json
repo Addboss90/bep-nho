@@ -1,7 +1,7 @@
 {
-    "version_code":  21,
-    "version_name":  "0.6.5",
+    "version_code":  22,
+    "version_name":  "0.6.6",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "9e7bde1060b4423d524c99ab505089e2a164a407c13ad2c8772e5203e0910bcd",
-    "notes":  "Bàn chơi kiểu game gốc: món to, nền caro sáng, thùng giấy 3D chất đống có số, chuông kính úp món."
+    "sha256":  "bed09cbff79fdece6f451dc87f4c5145715c14cc5b9a6b004991db2c17b8ff32",
+    "notes":  "Bản đồ nhà hàng rộng hơn (khu đang quy hoạch có rào + khóa), bé Nhi Anh nhắc mẹ đi ngủ."
 }

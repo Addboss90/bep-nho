@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 21
+const CURRENT_VERSION_CODE := 22
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -64,6 +64,7 @@ var home_button: Button
 ## 2 thùng thường (thành ô kính khi ô bên cạnh mở), >=3 thùng có số = mở khi bếp đạt cấp đó.
 var fog: Array[int] = []
 var intro: CanvasLayer
+var rest_reminder: CanvasLayer
 var board_decor: Control
 var _decor_pos := Vector2(-1, -1)
 ## Đống quà chờ (món từ phần thưởng lên cấp) + kho 12 ô (acc2 21/12, kiểu game gốc). Mỗi phần tử [kind, tier].
@@ -76,7 +77,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.6.5"
+const VERSION_NAME := "0.6.6"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -94,6 +95,8 @@ func _ready() -> void:
     rng.randomize()
     intro = preload("res://intro_loading.gd").new()   # màn mở đầu + loading (che mọi thứ, layer 100)
     add_child(intro)
+    rest_reminder = preload("res://rest_reminder.gd").new()   # bé Nhi Anh nhắc mẹ nghỉ (5 phút rảnh tay / 60 phút chơi)
+    add_child(rest_reminder)
     gens = preload("res://generator_tile.gd").new()
     add_child(gens)
     gens.setup(COLUMNS, ROWS)
