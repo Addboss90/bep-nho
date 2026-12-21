@@ -16,6 +16,20 @@ signal update_pressed
 signal settings_pressed
 
 const ENERGY_REWARD := 15
+## ===== LỢI ÍCH KHI XÂY XONG KHU (22/12 chủ) =====
+## Mỗi khu xây xong cho 1 lợi ích vĩnh viễn, cộng dồn. Loại: "coin" = % xu thêm mỗi đơn,
+## "energy" = % hồi năng lượng nhanh hơn, "machine" = % máy nạp lại lượt nhanh hơn. Đổi số ở đây.
+const AREA_BONUS := [
+    ["coin", 3],      # 1 Quán cơm nhà mình
+    ["energy", 5],    # 2 Vườn rau sau nhà
+    ["machine", 5],   # 3
+    ["coin", 3],      # 4 Chợ quê
+    ["energy", 5],    # 5 Ruộng lúa
+    ["coin", 4],      # 6 Trường làng
+    ["machine", 5],   # 7 Bãi biển
+    ["energy", 5],    # 8 Đình làng
+]
+const BONUS_TEXT := {"coin": "+%d%% xu mỗi đơn", "energy": "+%d%% tốc độ hồi năng lượng", "machine": "+%d%% tốc độ máy nạp lượt"}
 const AREAS := [
     {"name": "Quán cơm nhà mình", "tasks": [
         {"name": "Dọn rác trước quán", "cost": 10},
@@ -125,6 +139,37 @@ func set_state(s: Variant) -> void:
     refresh()
 
 
+## Số khu đã xây xong trong 1 trạng thái lưu (dùng được cả khi town chưa tạo).
+static func finished_from_state(s: Variant) -> int:
+    if not (s is Dictionary):
+        return 0
+    return clampi(int((s as Dictionary).get("area", 0)), 0, AREAS.size())
+
+## Tổng % của 1 loại lợi ích với n khu đã xong.
+static func bonus_for(finished: int, kind: String) -> float:
+    var total := 0
+    for i in mini(finished, AREA_BONUS.size()):
+        if AREA_BONUS[i][0] == kind:
+            total += int(AREA_BONUS[i][1])
+    return total / 100.0
+
+func bonus(kind: String) -> float:
+    return bonus_for(area, kind)
+
+static func bonus_line(i: int) -> String:
+    if i < 0 or i >= AREA_BONUS.size():
+        return ""
+    return String(BONUS_TEXT[AREA_BONUS[i][0]]) % int(AREA_BONUS[i][1])
+
+## Tóm tắt các lợi ích đang có, vd "+6% xu · +5% năng lượng".
+func bonus_summary() -> String:
+    var parts := []
+    for k in ["coin", "energy", "machine"]:
+        var v := int(round(bonus(k) * 100.0))
+        if v > 0:
+            parts.append({"coin": "+%d%% xu", "energy": "+%d%% năng lượng", "machine": "+%d%% máy"}[k] % v)
+    return " · ".join(parts)
+
 func all_done() -> bool:
     return area >= AREAS.size()
 
@@ -167,6 +212,10 @@ func refresh() -> void:
         _hammer.visible = false
     else:
         _area_lbl.text = "Bếp cấp %d · Khu %d/%d · %s" % [int(_game.get("kitchen_level")) if _game != null else 1, area + 1, AREAS.size(), AREAS[area]["name"]]
+        _area_lbl.text += "\nXây xong: " + bonus_line(area)
+    var bs := bonus_summary()
+    if bs != "":
+        _area_lbl.text += "\n🏆 Đang có: " + bs
         _task_lbl.text = "Nhiệm vụ %d/5" % done
         _task_bar.value = done
         _hammer.visible = true
@@ -219,9 +268,12 @@ func _build() -> void:
     _area_lbl = Label.new()
     _area_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
     _area_lbl.offset_top = 70
-    _area_lbl.offset_bottom = 104
+    _area_lbl.offset_bottom = 160
+    _area_lbl.offset_left = 112    # chừa chỗ nút Vòng quay / Thú cưng bên trái
+    _area_lbl.offset_right = -8
+    _area_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _area_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    _area_lbl.add_theme_font_size_override("font_size", 17)
+    _area_lbl.add_theme_font_size_override("font_size", 15)
     _area_lbl.add_theme_color_override("font_color", Color("#fff8e6"))
     _area_lbl.add_theme_color_override("font_outline_color", Color("#3b2a14"))
     _area_lbl.add_theme_constant_override("outline_size", 6)
@@ -838,7 +890,9 @@ class TownScene extends Control:
     func hammer_point() -> Vector2:
         _layout()
         _off = Vector2.ZERO if preview else PLOT_POS[clampi(area, 0, PLOT_POS.size() - 1)]
-        return _iso(3.5, 1.0) + Vector2(0, -_s * 3.6)
+        var hp := _iso(3.5, 1.0) + Vector2(0, -_s * 3.6)
+        _off = Vector2.ZERO
+        return hp
 
     func _layout() -> void:
         var w := size.x

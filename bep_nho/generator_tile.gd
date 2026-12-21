@@ -30,6 +30,7 @@ var columns := 7
 var rows := 7
 var _gens: Array = []      # {"cell", "kinds", "charges", "max", "recharge", "refill_at" (unix, 0 = không chờ)}
 var _last_tap := 0.0
+var recharge_mult := 1.0   # >1 = máy nạp lượt nhanh hơn (lợi ích khu đã xây, main.gd đặt)
 var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
@@ -140,7 +141,7 @@ func tap(cell: int, board: Array, energy: int) -> Dictionary:
     var tier := 2 if _rng.randf() < TIER2_CHANCE else 1
     g["charges"] = int(g["charges"]) - 1
     if int(g["charges"]) <= 0:
-        g["refill_at"] = int(Time.get_unix_time_from_system()) + int(g["recharge"])
+        g["refill_at"] = int(Time.get_unix_time_from_system()) + int(float(g["recharge"]) / maxf(1.0, recharge_mult))
     produced.emit(cell, slot, kind, tier)
     return {"ok": true, "reason": "Máy nhả %s." % Chains.name_of(kind, tier), "slot": slot, "kind": kind, "tier": tier, "energy_cost": 1}
 

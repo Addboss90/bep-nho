@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 27
+const CURRENT_VERSION_CODE := 28
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -78,7 +78,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.7.1"
+const VERSION_NAME := "0.7.2"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -406,6 +406,7 @@ func _on_town_task(energy_reward: int, area_finished: bool) -> void:
         gems = clampi(gems + 20, 0, COIN_CAP)
     if area_finished and chest != null:
         chest.open(kitchen_level + 1, "Xây xong khu!")
+        status_label.text = "Xây xong khu! Mở lợi ích mới: " + town.bonus_line(town.area - 1)
     tut.notify("build")
     _refresh()
     _save_game()
@@ -548,13 +549,14 @@ func _process(delta: float) -> void:
     _tick_accum += delta
     if _tick_accum >= 1.0:
         _tick_accum = 0.0
+        gens.recharge_mult = 1.0 + _bonus("machine")
         if gens.tick():
             _refresh()
         _update_energy_label()
     if energy >= MAX_ENERGY:
         energy_progress = 0.0
         return
-    energy_progress += delta
+    energy_progress += delta * (1.0 + _bonus("energy"))   # lợi ích khu đã xây: hồi nhanh hơn
     if energy_progress >= ENERGY_REGEN_SECONDS:
         var recovered := int(energy_progress / ENERGY_REGEN_SECONDS)
         energy = mini(energy + recovered, MAX_ENERGY)
@@ -1039,6 +1041,9 @@ func _on_order_delivered(source: int, _reward: int) -> void:
     var kind := board_kinds[source]
     var tier := board[source]
     var reward := Chains.order_reward(kind, tier)
+    var cb := _bonus("coin")
+    if cb > 0.0:
+        reward = int(ceil(reward * (1.0 + cb)))   # lợi ích khu đã xây: thêm % xu
     board[source] = 0
     board_kinds[source] = -1
     if town != null and town.pets != null:
@@ -1244,6 +1249,13 @@ func _restore_module_state(data: Dictionary) -> void:
     if town != null and data.has("build"):
         town.set_state(data.get("build"))
 
+## Lợi ích từ các khu đã xây xong (town.gd AREA_BONUS). Trước khi town tạo thì đọc từ bản lưu.
+func _bonus(kind: String) -> float:
+    var T: GDScript = load("res://town.gd")
+    if town != null:
+        return town.bonus(kind)
+    return T.bonus_for(T.finished_from_state(_pending_state.get("build", {})), kind)
+
 func _apply_offline_energy() -> void:
     if last_energy_time <= 0:
         last_energy_time = int(Time.get_unix_time_from_system())
@@ -1251,7 +1263,7 @@ func _apply_offline_energy() -> void:
     var now := int(Time.get_unix_time_from_system())
     var elapsed := clampi(now - last_energy_time, 0, 24 * 60 * 60)
     if energy < MAX_ENERGY:
-        energy_progress += elapsed
+        energy_progress += elapsed * (1.0 + _bonus("energy"))
         var recovered := int(energy_progress / ENERGY_REGEN_SECONDS)
         if recovered > 0:
             energy = mini(energy + recovered, MAX_ENERGY)

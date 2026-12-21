@@ -164,7 +164,10 @@ func _process(delta: float) -> void:
 
 func _place() -> void:
     var s: float = float(scene.get("_s"))
-    var base: Vector2 = scene.call("_iso", _g.x, _g.y)
+    # pet đi dạo ở lô đất của khu đang xây
+    var plots: Array = scene.get("PLOT_POS")
+    var off: Vector2 = plots[clampi(int(scene.get("area")), 0, plots.size() - 1)]
+    var base: Vector2 = scene.call("_iso", _g.x + off.x, _g.y + off.y)
     var sz := Vector2(s * 1.9, s * 1.9)
     var pose := _state
     var t := tex(selected, pose)
