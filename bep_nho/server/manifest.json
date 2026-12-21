@@ -1,7 +1,7 @@
 {
-    "version_code":  35,
-    "version_name":  "0.7.9",
+    "version_code":  36,
+    "version_name":  "0.8.0",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "0708cc681133f862643b4d4a0a2cf2c5dc65d30779044940c3beb8f7c73ceda8",
-    "notes":  "Bảng nhắc đi ngủ có tranh mới: Nhi Anh ngái ngủ trên giường."
+    "sha256":  "87bdac66d8120516f0966176581f3557d0efebc4fef6b251ed92ac781cac66ae",
+    "notes":  "Sửa cập nhật: luôn lấy bản mới nhất, thêm nút Tải qua trình duyệt khi máy không mở được trình cài."
 }

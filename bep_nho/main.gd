@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 35
+const CURRENT_VERSION_CODE := 36
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -57,6 +57,11 @@ var board_grid: GridContainer
 var client_id := ""
 var update_apk_url := ""
 var update_version_name := ""
+## 22/12 sửa lỗi cập nhật: bấm Cập nhật luôn hỏi lại máy chủ trước khi tải (mã kiểm tra cũ -> "file lỗi"),
+## mở lại game thì tự kiểm tra lại, tải sai mã thì tự hỏi lại + tải lại 1 lần.
+var _update_then_download := false
+var _update_sha_retry := 0
+var _last_update_check := 0
 var updater: CanvasLayer
 var town: CanvasLayer
 var home_button: Button
@@ -78,7 +83,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.7.9"
+const VERSION_NAME := "0.8.0"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -117,6 +122,7 @@ func _ready() -> void:
     add_child(music)
     updater = preload("res://updater.gd").new()
     add_child(updater)
+    updater.stale.connect(_on_update_stale)
     music_button.text = "🎵" if music.enabled else "🔇"
     music_button.pressed.connect(_on_music_button_pressed)
     hint = preload("res://hint_fx.gd").new()
@@ -439,6 +445,9 @@ func _notification(what: int) -> void:
             get_tree().quit()
     elif what == NOTIFICATION_APPLICATION_RESUMED:
         _apply_offline_energy()
+        if network_service != null and updater != null and not updater.get("_busy") and Time.get_ticks_msec() - _last_update_check > 30000:
+            _last_update_check = Time.get_ticks_msec()
+            network_service.check_update(CURRENT_VERSION_CODE)
         if local_state_dirty and network_service != null:
             network_service.save_state(client_id, _game_state(), _save_revision)
         _refresh()
@@ -459,6 +468,7 @@ func _setup_network() -> void:
     network_service.remote_state_loaded.connect(_on_remote_state_loaded)
     network_service.remote_state_saved.connect(_on_remote_state_saved)
     network_service.remote_state_conflict.connect(_on_remote_state_conflict)
+    _last_update_check = Time.get_ticks_msec()
     network_service.check_update(CURRENT_VERSION_CODE)
     network_service.load_state(client_id)
     shop = preload("res://shop_panel.gd").new()
@@ -466,7 +476,7 @@ func _setup_network() -> void:
     shop.setup(client_id)
     shop.granted.connect(_on_shop_granted)
     shop.tired_changed.connect(_on_chong_tired)
-    shop.update_failed.connect(_on_update_failed)
+    shop.update_failed.connect(func(msg: String) -> void: status_label.text = msg)   # lỗi cửa hàng không xoá thông tin cập nhật
 
 func _load_or_create_client_id() -> String:
     if FileAccess.file_exists(CLIENT_ID_PATH):
@@ -482,10 +492,15 @@ func _load_or_create_client_id() -> String:
     return generated_id
 
 func _on_update_button_pressed() -> void:
+    if updater.get("_busy"):
+        updater.visible = true
+        return
     if not update_apk_url.is_empty():
-        # Tự tải trong game + mở trình cài đặt Android (updater.gd), không qua trình duyệt.
-        updater.start(update_apk_url, network_service.latest_sha256, network_service.tls_options(), update_version_name)
-        status_label.text = "Đang tải bản mới trong game..."
+        # hỏi lại máy chủ để lấy đúng bản + mã kiểm tra mới nhất rồi mới tải (updater.gd)
+        _update_then_download = true
+        _update_sha_retry = 0
+        status_label.text = "Đang kiểm tra bản mới nhất..."
+        network_service.check_update(CURRENT_VERSION_CODE)
         return
     update_button.disabled = true
     update_button.text = "ĐANG KIỂM TRA..."
@@ -499,14 +514,28 @@ func _on_update_available(version_code: int, version_name: String, apk_url: Stri
     status_label.text = "Có bản mới %s (mã %d). %s" % [version_name, version_code, notes]
     if town != null:
         town.set_update(version_name)
+    if _update_then_download:
+        _update_then_download = false
+        updater.start(update_apk_url, network_service.latest_sha256, network_service.tls_options(), update_version_name)
+        status_label.text = "Đang tải bản mới trong game..."
+
+## updater báo file tải về sai mã (máy chủ vừa lên bản mới hơn) -> hỏi lại + tải lại 1 lần.
+func _on_update_stale() -> void:
+    if _update_sha_retry >= 1:
+        return
+    _update_sha_retry += 1
+    _update_then_download = true
+    network_service.check_update(CURRENT_VERSION_CODE)
 
 func _on_update_current(version_name: String) -> void:
+    _update_then_download = false
     update_apk_url = ""
     update_button.text = "CẬP NHẬT"
     update_button.disabled = false
     status_label.text = "Game đang ở bản mới nhất: %s." % version_name
 
 func _on_update_failed(message: String) -> void:
+    _update_then_download = false
     update_apk_url = ""
     update_button.text = "CẬP NHẬT"
     update_button.disabled = false

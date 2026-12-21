@@ -6,8 +6,14 @@ extends CanvasLayer
 ## Dự phòng: nút "Tải bằng trình duyệt" nếu máy không mở được trình cài đặt.
 
 signal closed
+## file tải về không khớp mã kiểm tra (thường do máy chủ vừa lên bản mới hơn) -> main hỏi lại manifest
+signal stale
 
 const APK_PATH := "user://update.apk"
+## 22/12: dự phòng chắc ăn khi Android không mở được trình cài từ trong game -> tải APK qua trình duyệt từ GitHub
+const GITHUB_APK := "https://github.com/Addboss90/bep-nho/releases/download/v%s/BepNho-%s.apk"
+var _ver := ""
+var _btn_web: Button
 
 var _http: HTTPRequest
 var _panel: PanelContainer
@@ -69,6 +75,12 @@ func _ready() -> void:
 	_btn_close.custom_minimum_size = Vector2(110, 48)
 	_btn_close.pressed.connect(_on_close)
 	row.add_child(_btn_close)
+	_btn_web = Button.new()
+	_btn_web.text = "Không cài được? Tải qua trình duyệt"
+	_btn_web.custom_minimum_size = Vector2(0, 46)
+	_btn_web.visible = false
+	_btn_web.pressed.connect(_open_web)
+	box.add_child(_btn_web)
 	_http = HTTPRequest.new()
 	_http.use_threads = true
 	_http.timeout = 0.0
@@ -90,6 +102,8 @@ func start(url: String, sha256: String, tls: TLSOptions, version_name: String) -
 		return
 	_url = url
 	_sha = sha256.to_lower()
+	_ver = version_name
+	_btn_web.visible = false
 	visible = true
 	_title.text = "Cập nhật Bếp Nhỏ " + version_name
 	_bar.value = 0.0
@@ -129,11 +143,13 @@ func _on_done(result: int, code: int, _headers: PackedStringArray, _body: Packed
 		var got_sha: String = FileAccess.get_sha256(APK_PATH).to_lower()
 		if got_sha != _sha:
 			cleanup()
-			_fail("File tải về bị lỗi (không khớp mã kiểm tra). Thử tải lại.")
+			_fail("Máy chủ vừa có bản mới hơn, đang tải lại...")
+			stale.emit()
 			return
-	_info.text = "Tải xong! Bấm \"Cài đặt\", rồi chọn Cập nhật trên màn hình Android."
+	_info.text = "Tải xong! Bấm \"Cài đặt\", rồi chọn Cập nhật trên màn hình Android.\nNếu máy hỏi \"cho phép cài ứng dụng không rõ nguồn\" thì bật cho Bếp Nhỏ, quay lại bấm Cài đặt lần nữa."
 	_btn_main.text = "Cài đặt"
 	_btn_close.visible = true
+	_btn_web.visible = true
 	_install()
 
 
@@ -144,8 +160,8 @@ func _install() -> void:
 		return
 	var err := OS.shell_open(path)
 	if err != OK:
-		_info.text = "Máy chưa mở được trình cài đặt. Bấm \"Tải bằng trình duyệt\"."
-		_btn_main.text = "Tải bằng trình duyệt"
+		_info.text = "Máy chưa mở được trình cài đặt. Bấm \"Tải qua trình duyệt\" ở dưới, tải xong bấm vào file để cài."
+		_btn_web.visible = true
 
 
 func _fail(msg: String) -> void:
@@ -153,6 +169,7 @@ func _fail(msg: String) -> void:
 	_info.text = msg
 	_btn_main.text = "Thử lại"
 	_btn_close.visible = true
+	_btn_web.visible = not _ver.is_empty()
 
 
 func _on_main() -> void:
@@ -169,7 +186,15 @@ func _on_main() -> void:
 		"Cài đặt":
 			_install()
 		"Tải bằng trình duyệt":
-			OS.shell_open(_url)
+			_open_web()
+
+
+func _open_web() -> void:
+	if _ver.is_empty():
+		OS.shell_open("https://github.com/Addboss90/bep-nho/releases/latest")
+	else:
+		OS.shell_open(GITHUB_APK % [_ver, _ver])
+	_info.text = "Đã mở trình duyệt. Tải xong, bấm vào file BepNho-%s.apk ở thông báo để cài (dữ liệu chơi vẫn giữ nguyên)." % _ver
 
 
 func _on_close() -> void:

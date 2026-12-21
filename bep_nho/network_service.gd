@@ -55,16 +55,22 @@ func tls_options() -> TLSOptions:
 func _emit_missing_certificate() -> void:
     update_failed.emit("Thiếu chứng chỉ máy chủ")
 
+var _update_busy := false
+
 func check_update(current_version_code: int) -> void:
     if not _tls_ready:
         update_failed.emit("Thiếu chứng chỉ máy chủ")
         return
     _current_version_code = current_version_code
+    if _update_busy:
+        return   # đang hỏi rồi, kết quả sẽ về qua _on_update_completed
     var err := _update_http.request(SERVER_URL + "/manifest.json")
+    _update_busy = err == OK
     if err != OK:
         update_failed.emit("Không gửi được yêu cầu kiểm tra bản mới.")
 
 func _on_update_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+    _update_busy = false
     if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
         update_failed.emit("Chưa kết nối được máy chủ cập nhật.")
         return
