@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 28
+const CURRENT_VERSION_CODE := 29
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -78,7 +78,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.7.2"
+const VERSION_NAME := "0.7.3"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -545,7 +545,38 @@ func _add_coins(amount: int) -> void:
 
 # ------------------------------------------------------------------ năng lượng
 
+var _mach_t := 0.0
+var _mach_busy := {}   # ô máy đang chạy hiệu ứng chạm -> không nhún thở đè lên
+
 func _process(delta: float) -> void:
+    # máy còn lượt: nhún thở nhẹ mời chạm (như game gốc)
+    _mach_t += delta
+    if cells.size() == CELL_COUNT:
+        for gc in gens.generator_cells():
+            if _mach_busy.has(gc) or gc >= cells.size():
+                continue
+            var mc: Control = cells[gc]
+            mc.pivot_offset = mc.size * 0.5
+            var live: bool = gens.charges(gc) > 0
+            var k := sin(_mach_t * 3.2 + gc) * 0.035 if live else 0.0
+            mc.scale = Vector2(1.0 + k, 1.0 - k)
+            # quầng sáng vàng tỏa quanh máy còn lượt, sáng lên tắt xuống (như game gốc)
+            var halo := mc.get_node_or_null("Halo") as Panel
+            if halo == null:
+                halo = Panel.new()
+                halo.name = "Halo"
+                halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+                halo.show_behind_parent = true
+                halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+                var hs := StyleBoxFlat.new()
+                hs.bg_color = Color(1, 0.9, 0.4, 1)
+                hs.set_corner_radius_all(16)
+                hs.shadow_color = Color(1, 0.82, 0.2, 0.85)
+                hs.shadow_size = 12
+                halo.add_theme_stylebox_override("panel", hs)
+                mc.add_child(halo)
+            halo.visible = live
+            halo.modulate.a = 0.45 + 0.55 * (0.5 + 0.5 * sin(_mach_t * 4.0 + gc))
     _tick_accum += delta
     if _tick_accum >= 1.0:
         _tick_accum = 0.0
@@ -696,6 +727,9 @@ func _build_ui() -> void:
     storage_button = _button("KHO 0/12", Color("#ff9f43"), Color("#3b2005"))
     storage_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     storage_button.add_theme_font_size_override("font_size", 15)
+    storage_button.icon = load("res://assets/kho.svg")   # hình nhà kho
+    storage_button.expand_icon = true
+    storage_button.add_theme_constant_override("icon_max_width", 40)
     storage_button.pressed.connect(func() -> void: storage_ui.open())
     storage_button.set_drag_forwarding(Callable(), Callable(self, "_storage_can_drop"), Callable(self, "_storage_drop"))
     bottom.add_child(storage_button)
@@ -781,6 +815,9 @@ func _refresh() -> void:
         var old_badge := cell.get_node_or_null("Badge")   # ô vừa hết là máy -> bỏ nhãn máy
         if old_badge != null:
             old_badge.queue_free()
+        var old_halo := cell.get_node_or_null("Halo")
+        if old_halo != null:
+            old_halo.queue_free()
         cell.remove_theme_color_override("font_color")
         if is_locked(index):
             cell.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -852,8 +889,27 @@ func _ensure_generators() -> bool:
 
 ## Máy nảy lên + toả bụi sáng khi tạo nguyên liệu.
 func _bounce_machine(c: Control) -> void:
+    var gi := cells.find(c)
+    _mach_busy[gi] = true
     c.pivot_offset = c.size * 0.5
+    # viền sáng vàng chớp lên rồi tắt
+    var glow := Panel.new()
+    var gs := StyleBoxFlat.new()
+    gs.bg_color = Color(1, 0.95, 0.5, 0.0)
+    gs.border_color = Color(1, 0.86, 0.2, 0.95)
+    gs.set_border_width_all(4)
+    gs.set_corner_radius_all(14)
+    gs.shadow_color = Color(1, 0.85, 0.2, 0.7)
+    gs.shadow_size = 10
+    glow.add_theme_stylebox_override("panel", gs)
+    glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    c.add_child(glow)
+    var gt := glow.create_tween()
+    gt.tween_property(glow, "modulate:a", 0.0, 0.5).set_delay(0.15)
+    gt.tween_callback(glow.queue_free)
     var tw := c.create_tween()
+    tw.finished.connect(func() -> void: _mach_busy.erase(gi))
     tw.tween_property(c, "scale", Vector2(1.18, 0.86), 0.07)
     tw.tween_property(c, "scale", Vector2(0.92, 1.1), 0.08)
     tw.tween_property(c, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -872,6 +928,33 @@ func _bounce_machine(c: Control) -> void:
         t2.tween_property(d, "modulate:a", 0.0, 0.35)
         t2.chain().tween_callback(d.queue_free)
 
+## Món bay theo đường vòng cung từ máy ra ô trống, phóng to dần, chạm ô thì nảy (ô đích ẩn món tới khi món đáp).
+func _fly_item(from: Control, to: Control, tex: Texture2D) -> void:
+    var sz := to.size * 0.8
+    var fly := TextureRect.new()
+    fly.texture = tex
+    fly.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    fly.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    fly.size = sz
+    fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    fly.z_index = 50
+    add_child(fly)
+    var a := from.global_position + from.size * 0.5
+    var b := to.global_position + to.size * 0.5
+    var ctrl := (a + b) * 0.5 + Vector2(0, -maxf(60.0, a.distance_to(b) * 0.35))
+    to.self_modulate.a = 0.0
+    var tw := fly.create_tween()
+    tw.tween_method(func(t: float) -> void:
+        var p := a.lerp(ctrl, t).lerp(ctrl.lerp(b, t), t)
+        var s := lerpf(0.45, 1.0, t)
+        fly.size = sz * s
+        fly.global_position = p - fly.size * 0.5
+        fly.rotation = (1.0 - t) * 0.6, 0.0, 1.0, 0.38).set_trans(Tween.TRANS_SINE)
+    tw.tween_callback(func() -> void:
+        to.self_modulate.a = 1.0
+        fx.spawn_pop(to, tex)
+        fly.queue_free())
+
 func _tap_generator(index: int) -> void:
     var r: Dictionary = gens.tap(index, board, energy)
     if r.ok:
@@ -881,9 +964,9 @@ func _tap_generator(index: int) -> void:
         selected = -1
         _refresh()
         _save_game()
-        fx.spawn_pop(cells[r.slot], Chains.icon(r.kind, r.tier))
         sfx.play("spawn")
         _bounce_machine(cells[index])
+        _fly_item(cells[index], cells[r.slot], Chains.icon(r.kind, r.tier))
         hint.poke()
         tut.notify("spawn")
     elif r.reason != "":
