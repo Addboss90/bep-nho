@@ -131,6 +131,7 @@ func all_done() -> bool:
 
 func open() -> void:
     _root.visible = true
+    _scene.center_on_area.call_deferred()
     _dlg.visible = false
     refresh()
     opened.emit()
@@ -153,8 +154,11 @@ func refresh() -> void:
         _gem_lbl.text = "💎 %d" % int(_game.get("gems"))
         _update_wheel()
     var a: int = mini(area, AREAS.size() - 1)
+    var moved := _scene.area != a
     _scene.area = a
     _scene.done = 5 if all_done() else done
+    if moved:
+        _scene.center_on_area.call_deferred()
     _scene.queue_redraw()
     if all_done():
         _area_lbl.text = "Đã xây xong cả %d khu! Chờ khu mới nhé mẹ" % AREAS.size()
@@ -602,20 +606,27 @@ class TownScene extends Control:
     signal view_changed
     signal locked_tapped(name: String)
     ## ===== CẤU HÌNH BẢN ĐỒ KHU NHÀ HÀNG (đơn vị = ô lưới isometric, 1 ô ~ _s điểm ảnh) =====
-    ## - Khu đang xây hiện tại luôn là ô "open" đầu tiên (gx -0.4, gy -0.4, rộng 8.8): KHÔNG dời, công trình cũ vẽ theo nó.
-    ## - Thêm khu đất mới: thêm 1 dòng vào "plots" (gx, gy = góc trên; w, d = rộng, sâu; open = đã mở hay chưa).
-    ## - Mở khóa 1 khu: đổi "open": false thành true. Khu đóng thì không xây được, chạm vào sẽ báo "Khu đang quy hoạch".
+    ## 22/12 chủ: xây xong khu nào thì khu đó Ở LẠI trên bản đồ; khu kế tiếp xây trên lô đất riêng bên cạnh.
+    ## - PLOT_POS[i] = góc lô đất của khu i (khu 1 = Quán cơm ở gốc 0,0, không dời).
+    ## - "plots" = cùng các lô đó (dùng để vẽ rào "Khu đang quy hoạch" + chạm). Khu i mở khi đã xây tới khu i.
+    ## - Thêm khu mới: thêm 1 vị trí vào PLOT_POS và 1 dòng vào "plots" (gx = x - 0.4, gy = y - 0.4).
     ## - Chiều rộng / cao bản đồ = "world" (khung kéo xem tối đa, tính bằng ô). Kéo được tới mép world rồi dừng.
+    const PLOT_POS := [Vector2(0.0, 0.0), Vector2(11.6, 0.0), Vector2(23.2, 0.0), Vector2(34.8, 0.0), Vector2(0.0, -13.2), Vector2(11.6, -13.2), Vector2(23.2, -13.2), Vector2(34.8, -13.2)]
     const MAP_CONFIG := {
-        "world": Rect2(-15.0, -15.0, 38.0, 30.0),   # x, y, rộng, cao (ô) — chỉnh để bản đồ to/nhỏ hơn
+        "world": Rect2(-14.0, -17.0, 64.0, 31.0),   # x, y, rộng, cao (ô) — chỉnh để bản đồ to/nhỏ hơn
         "plots": [
-            {"gx": -0.4, "gy": -0.4, "w": 8.8, "d": 8.8, "open": true, "name": "Khu đang xây"},
-            {"gx": 11.2, "gy": -0.4, "w": 8.8, "d": 8.8, "open": false, "name": "Khu đang quy hoạch"},
-            {"gx": -12.0, "gy": -0.4, "w": 8.8, "d": 8.8, "open": false, "name": "Khu đang quy hoạch"},
-            {"gx": -0.4, "gy": -13.2, "w": 8.8, "d": 8.8, "open": false, "name": "Khu đang quy hoạch"},
-            {"gx": 11.2, "gy": -13.2, "w": 8.8, "d": 8.8, "open": false, "name": "Khu đang quy hoạch"},
+            {"gx": -0.4, "gy": -0.4, "w": 8.8, "d": 8.8, "name": "Khu đang quy hoạch"},   # khu 1
+            {"gx": 11.2, "gy": -0.4, "w": 8.8, "d": 8.8, "name": "Khu đang quy hoạch"},   # khu 2
+            {"gx": 22.8, "gy": -0.4, "w": 8.8, "d": 8.8, "name": "Khu đang quy hoạch"},   # khu 3
+            {"gx": 34.4, "gy": -0.4, "w": 8.8, "d": 8.8, "name": "Khu đang quy hoạch"},   # khu 4
+            {"gx": -0.4, "gy": -13.6, "w": 8.8, "d": 8.8, "name": "Khu đang quy hoạch"},   # khu 5
+            {"gx": 11.2, "gy": -13.6, "w": 8.8, "d": 8.8, "name": "Khu đang quy hoạch"},   # khu 6
+            {"gx": 22.8, "gy": -13.6, "w": 8.8, "d": 8.8, "name": "Khu đang quy hoạch"},   # khu 7
+            {"gx": 34.4, "gy": -13.6, "w": 8.8, "d": 8.8, "name": "Khu đang quy hoạch"},   # khu 8
         ],
     }
+    var _off := Vector2.ZERO   # dời gốc vẽ sang lô đất của khu đang vẽ
+    var _drawing_other := false
     var _pulse := {}          # khu khóa -> độ nảy biển báo (0..1) khi vừa kéo tới / vừa chạm
     var _seen := {}
     var _press_at := Vector2(-1, -1)
@@ -623,7 +634,16 @@ class TownScene extends Control:
 
     func is_plot_open(i: int) -> bool:
         var plots: Array = MAP_CONFIG["plots"]
-        return i >= 0 and i < plots.size() and bool(plots[i]["open"])
+        return i >= 0 and i < plots.size() and i <= area
+
+    ## Đưa camera về lô đất của khu đang xây.
+    func center_on_area() -> void:
+        if preview or size.x <= 0.0:
+            return
+        _layout()
+        var pp: Vector2 = PLOT_POS[clampi(area, 0, PLOT_POS.size() - 1)]
+        pan = -Vector2((pp.x - pp.y) * _s, (pp.x + pp.y) * _s * 0.5)
+        _clamp_pan()
 
     ## Ô lưới (gx, gy) thuộc khu nào (-1 = ngoài các khu).
     func plot_at_grid(g: Vector2) -> int:
@@ -659,6 +679,7 @@ class TownScene extends Control:
 
     func _check_seen() -> void:
         # khu khóa vừa lọt vào màn hình -> biển báo nảy nhẹ 1 lần
+        _off = Vector2.ZERO
         var plots: Array = MAP_CONFIG["plots"]
         var view := Rect2(Vector2.ZERO, size)
         for i in plots.size():
@@ -671,6 +692,7 @@ class TownScene extends Control:
             _seen[i] = inside
 
     func _draw_locked_plots() -> void:
+        _off = Vector2.ZERO
         var plots: Array = MAP_CONFIG["plots"]
         for i in plots.size():
             if is_plot_open(i):
@@ -792,7 +814,7 @@ class TownScene extends Control:
             var base := _iso(float(e[1]) + 0.7, float(e[2]) - 0.7)  # dời sang phải cho cân khu đất
             # món vừa xây nảy nhẹ khi hiện ra
             var bounce := 1.0
-            if pop > 0.0 and int(e[4]) == done and int(e[4]) > 0:
+            if pop > 0.0 and not _drawing_other and int(e[4]) == done and int(e[4]) > 0:
                 bounce = 1.0 + 0.12 * sin(pop * PI)
             var sz := Vector2(wpx, hpx) * bounce
             draw_texture_rect(tex, Rect2(base - Vector2(sz.x / 2.0, sz.y * 0.86), sz), false, _hl(int(e[4]) - 1))
@@ -815,6 +837,7 @@ class TownScene extends Control:
 
     func hammer_point() -> Vector2:
         _layout()
+        _off = Vector2.ZERO if preview else PLOT_POS[clampi(area, 0, PLOT_POS.size() - 1)]
         return _iso(3.5, 1.0) + Vector2(0, -_s * 3.6)
 
     func _layout() -> void:
@@ -913,6 +936,8 @@ class TownScene extends Control:
             _clamp_pan()
 
     func _iso(gx: float, gy: float, gz: float = 0.0) -> Vector2:
+        gx += _off.x
+        gy += _off.y
         return _o + Vector2((gx - gy) * _s, (gx + gy) * _s * 0.5 - gz * _s)
 
     func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color) -> void:
@@ -946,6 +971,7 @@ class TownScene extends Control:
 
     func _draw() -> void:
         _layout()
+        _off = Vector2.ZERO
         var w := size.x
         var h := size.y
         # nền: cỏ có mảng sáng/tối + bụi cỏ + hoa (vẽ cố định theo seed để không nhấp nháy)
@@ -966,14 +992,14 @@ class TownScene extends Control:
             draw_line(_iso(rx0, -2.6), _iso(rx1, -2.6), Color("#e8e2d6"), 3)
             for i in int((rx1 - rx0) / 2.0):
                 draw_line(_iso(rx0 + 1 + i * 2.0, -1.8), _iso(rx0 + 1.8 + i * 2.0, -1.8), Color("#ffffff"), 3)
-            for i in 5:
-                var lp := _iso(-2 + i * 3.5, -0.75)
+            for i in int((rx1 - rx0) / 3.5):
+                var lp := _iso(rx0 + 1.5 + i * 3.5, -0.75)
                 draw_line(lp, lp + Vector2(0, -1.6 * _s), Color("#2f5a4a"), 3)
                 draw_circle(lp + Vector2(0, -1.7 * _s), 0.18 * _s, Color("#fff3b0"))
                 draw_circle(lp + Vector2(0, -1.7 * _s), 0.28 * _s, Color(1, 0.95, 0.6, 0.25))
             # hàng rào cây xanh dọc đường
-            for i in 26:
-                var hp := _iso(-6 + i * 0.8, -0.3)
+            for i in int((rx1 - rx0) / 0.8):
+                var hp := _iso(rx0 + i * 0.8, -0.3)
                 draw_circle(hp + Vector2(0, -0.25 * _s), 0.34 * _s, Color("#3e9a3a"))
                 draw_circle(hp + Vector2(-0.1 * _s, -0.36 * _s), 0.16 * _s, Color("#5cb84a"))
             # bãi cát + vỏ sò + sông có sóng
@@ -993,8 +1019,39 @@ class TownScene extends Control:
             for i in 30:
                 var fp := Vector2(rng.randf() * w, rng.randf() * h)
                 draw_circle(fp, 3, [Color("#ff8fb1"), Color("#fff176"), Color("#ffffff")][i % 3])
-        if not preview:
+        if preview:
+            _off = Vector2.ZERO
+            _draw_one_area()
+        else:
             _draw_locked_plots()
+            # các khu đã xây xong vẫn đứng nguyên trên lô của mình; khu đang xây ở lô kế tiếp
+            var cur := clampi(area, 0, PLOT_POS.size() - 1)
+            var cur_done := done
+            var cur_focus := focus
+            var order: Array = range(cur + 1)
+            order.sort_custom(func(x: int, y: int) -> bool:
+                return (PLOT_POS[x] as Vector2).x + (PLOT_POS[x] as Vector2).y < (PLOT_POS[y] as Vector2).x + (PLOT_POS[y] as Vector2).y)
+            for i in order:
+                _off = PLOT_POS[i]
+                area = i
+                done = cur_done if i == cur else 5
+                focus = cur_focus if i == cur else -1
+                _drawing_other = i != cur
+                _draw_one_area()
+            area = cur
+            done = cur_done
+            focus = cur_focus
+            _drawing_other = false
+            _off = PLOT_POS[cur]
+        if pop > 0.0:
+            _pop_fx()
+        if build_t >= 0.0 and not preview:
+            _build_fx()
+        if not preview:
+            _clouds()
+        _off = Vector2.ZERO
+
+    func _draw_one_area() -> void:
         # nền đất của khu (có bóng)
         _tile(-0.1, 0.2, 8.8, 8.8, Color(0, 0, 0, 0.15))
         _tile(-0.4, -0.4, 8.8, 8.8, Color("#c9a86a"))
@@ -1012,16 +1069,13 @@ class TownScene extends Control:
                 5: _area_truong()
                 6: _area_bien()
                 _: _area_dinh()
-        if pop > 0.0:
-            var p := _iso(3.5, 3.5, 1.5)
-            for i in 10:
-                var ang := TAU * i / 10.0
-                var r := (1.0 - pop) * 3.2 + 0.6
-                draw_circle(p + Vector2(cos(ang), sin(ang) * 0.6) * r * _s, 0.22 * _s * pop + 2, Color(1, 0.95, 0.7, pop))
-        if build_t >= 0.0 and not preview:
-            _build_fx()
-        if not preview:
-            _clouds()
+
+    func _pop_fx() -> void:
+        var p := _iso(3.5, 3.5, 1.5)
+        for i in 10:
+            var ang := TAU * i / 10.0
+            var r := (1.0 - pop) * 3.2 + 0.6
+            draw_circle(p + Vector2(cos(ang), sin(ang) * 0.6) * r * _s, 0.22 * _s * pop + 2, Color(1, 0.95, 0.7, pop))
 
     func _clouds() -> void:
         var w := size.x

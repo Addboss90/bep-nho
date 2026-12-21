@@ -1,7 +1,7 @@
 {
-    "version_code":  26,
-    "version_name":  "0.7.0",
+    "version_code":  27,
+    "version_name":  "0.7.1",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "f781a1cb98b37468015bf44521941741d309de53a327587b4c462e279f134698",
-    "notes":  "Ảnh khách mới đủ 26 nhân vật, ảnh to; máy làm nguyên liệu vẽ mới; lấp 2 hàng cuối; vỗ tay hoan hô khi lên cấp và xây xong."
+    "sha256":  "8ca7f0bff626a9f2dc0514e2dcca4b518a60e91b161b48d06428216bb9bda591",
+    "notes":  "Khu xây xong giữ nguyên trên bản đồ, khu mới xây ở lô đất bên cạnh."
 }
