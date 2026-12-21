@@ -47,6 +47,28 @@ var _cards: Array[PanelContainer] = []
 var _rng := RandomNumberGenerator.new()
 var _kinds: Array = []         # chuỗi khách được đòi (rỗng = mọi loại trong _names)
 var _name_fn: Callable         # tuỳ chọn: (kind, tier) -> tên món theo cấp
+## Nút ✓ giao ngay trên thẻ khách khi bàn đã có món (kiểu game gốc, acc2 21/12).
+var _ready_btns: Array = [null, null, null]
+var _reward_lbls: Array = [null, null, null]
+
+## main.gd gọi mỗi lần _refresh: hiện ✓ trên thẻ nào đã có món trên bàn.
+func update_ready() -> void:
+    if _game == null:
+        return
+    for i in mini(SLOTS, _orders.size()):
+        var b = _ready_btns[i]
+        var l = _reward_lbls[i]
+        if b == null or not is_instance_valid(b):
+            continue
+        var ok := find_match(i) >= 0
+        b.visible = ok
+        if l != null and is_instance_valid(l):
+            l.visible = not ok
+
+func _tap_ready(i: int) -> void:
+    var c := find_match(i)
+    if c >= 0:
+        deliver(i, c)
 
 func _init() -> void:
     _rng.randomize()
@@ -117,6 +139,8 @@ func set_state(state: Variant) -> void:
 func find_match(i: int) -> int:
     var o: Dictionary = _orders[i]
     for c in _game.board.size():
+        if _game.has_method("is_locked") and _game.is_locked(c):
+            continue
         if _game.board[c] == o["tier"] and _game.board_kinds[c] == o["kind"]:
             return c
     return -1
@@ -170,7 +194,7 @@ func _new_order() -> Dictionary:
         kind = int(_kinds[_rng.randi_range(0, _kinds.size() - 1)])
     # khách không trùng người đang chờ (6 khách, 3 ô)
     var free := []
-    for w in CUSTOMERS.size():
+    for w in range(FIRST_ACTIVE, CUSTOMERS.size()):
         var used := false
         for o in _orders:
             if int(o["who"]) == w:
@@ -275,6 +299,23 @@ func _redraw(i: int) -> void:
     rw.add_theme_color_override("font_color", Color("#f1b85b"))
     rw.mouse_filter = Control.MOUSE_FILTER_IGNORE
     box.add_child(rw)
+    var ok_b := Button.new()
+    ok_b.text = "✓ Giao  +%d" % (6 + o["tier"] * 6)
+    ok_b.add_theme_font_size_override("font_size", 13)
+    ok_b.add_theme_color_override("font_color", Color.WHITE)
+    for st in ["normal", "hover", "pressed"]:
+        var s := StyleBoxFlat.new()
+        s.bg_color = Color("#3fae3a") if st != "pressed" else Color("#2f8a2c")
+        s.set_corner_radius_all(10)
+        s.content_margin_top = 2
+        s.content_margin_bottom = 2
+        ok_b.add_theme_stylebox_override(st, s)
+    ok_b.pressed.connect(_tap_ready.bind(i))
+    ok_b.visible = false
+    box.add_child(ok_b)
+    _ready_btns[i] = ok_b
+    _reward_lbls[i] = rw
+    update_ready.call_deferred()
     var dish: String = _name_fn.call(o["kind"], o["tier"]) if _name_fn.is_valid() else (_names[o["kind"]] if o["kind"] < _names.size() else "món")
     card.tooltip_text = "%s muốn %s (cấp %d)" % [who[0], dish, o["tier"]]
     # khách mới bước vào: trượt từ dưới lên

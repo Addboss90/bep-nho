@@ -105,6 +105,13 @@ def validate_state(state):
     build = state.get("build", {"area": 0, "done": 0})
     if not isinstance(build, dict) or not isinstance(build.get("area"), int) or not 0 <= build["area"] <= 99 or not isinstance(build.get("done"), int) or not 0 <= build["done"] <= 5:
         return "invalid build"
+    for key in ("gems", "spin_next"):
+        value = state.get(key, 0)
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 9_999_999_999:
+            return "invalid " + key
+    fog = state.get("fog", [0] * 49)
+    if not isinstance(fog, list) or len(fog) != 49 or any(not isinstance(f, int) or isinstance(f, bool) or not 0 <= f <= 999 for f in fog):
+        return "invalid fog"
     return None
 
 

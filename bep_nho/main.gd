@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 13
+const CURRENT_VERSION_CODE := 14
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -60,6 +60,18 @@ var update_version_name := ""
 var updater: CanvasLayer
 var town: CanvasLayer
 var home_button: Button
+## Thùng / ô kính che bàn (kiểu game gốc, acc2 21/12): 0 mở, 1 ô kính (thấy món, ghép món giống hệt vào để mở),
+## 2 thùng thường (thành ô kính khi ô bên cạnh mở), >=3 thùng có số = mở khi bếp đạt cấp đó.
+var fog: Array[int] = []
+var wheel: CanvasLayer
+var settings: CanvasLayer
+const VERSION_NAME := "0.5.8"
+var gems := 0
+var spin_next := 0
+var info_label: Label
+var _glass_confirm := -1
+const GLASS_GEM_COST := 5
+const BOX_TEX := preload("res://assets/box.svg")
 var local_state_dirty := false
 var _save_revision := 0
 var _shop_applied_grants: Array[String] = []
@@ -74,6 +86,10 @@ func _ready() -> void:
     gens.setup(COLUMNS, ROWS)
     _load_game()
     _apply_offline_energy()
+    if fog.size() != CELL_COUNT:
+        _fog_init()
+    else:
+        _fog_sanitize()
     _build_ui()
     fx = preload("res://drag_fx.gd").new()
     add_child(fx)
@@ -112,11 +128,44 @@ func _ready() -> void:
     town.opened.connect(func() -> void:
         if tut != null:
             tut.notify("home"))
+    wheel = preload("res://spin_wheel.gd").new()
+    add_child(wheel)
+    wheel.setup(self)
+    settings = preload("res://settings_panel.gd").new()
+    add_child(settings)
+    settings.setup(self, VERSION_NAME)
+    town.wheel_pressed.connect(func() -> void: wheel.open())
+    town.settings_pressed.connect(func() -> void: settings.open())
     town.open()
     tut = preload("res://tutorial.gd").new()
     add_child(tut)
-    tut.start({"cook": town.cook_button, "spawn": cells[gens.generator_cells()[0]] if not gens.generator_cells().is_empty() else cells[0],
-            "merge": board_grid, "deliver": orders, "home": home_button, "build": town.task_button})
+    tut.start(_tut_targets())
+
+func _tut_targets() -> Dictionary:
+    return {"cook": town.cook_button, "spawn": cells[gens.generator_cells()[0]] if not gens.generator_cells().is_empty() else cells[0],
+            "merge": board_grid, "deliver": orders, "home": home_button, "build": town.task_button}
+
+func replay_tutorial() -> void:
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(tut.DONE_PATH))
+    town.open()
+    tut.start(_tut_targets())
+
+## Vòng quay may mắn trả thưởng (spin_wheel.gd gọi).
+func spin_result(kind: String, amount: int, paid: bool) -> void:
+    if paid:
+        gems = maxi(0, gems - wheel.GEM_COST)
+    else:
+        spin_next = int(Time.get_unix_time_from_system()) + wheel.FREE_HOURS * 3600
+    match kind:
+        "energy":
+            energy = mini(energy + amount, ENERGY_CAP)
+        "coins":
+            _add_coins(amount)
+        "gems":
+            gems = clampi(gems + amount, 0, COIN_CAP)
+    sfx.play("gift")
+    _refresh()
+    _save_game()
 
 func _on_town_cook() -> void:
     town.close()
@@ -124,6 +173,122 @@ func _on_town_cook() -> void:
 
 func _on_home_pressed() -> void:
     town.open()
+
+# ------------------------------------------------------------------ thùng / ô kính (fog)
+
+func is_locked(i: int) -> bool:
+    return i >= 0 and i < fog.size() and fog[i] != 0
+
+func _neighbors(i: int) -> Array[int]:
+    var out: Array[int] = []
+    var r := int(float(i) / COLUMNS)
+    var c := i % COLUMNS
+    if r > 0: out.append(i - COLUMNS)
+    if r < ROWS - 1: out.append(i + COLUMNS)
+    if c > 0: out.append(i - 1)
+    if c < COLUMNS - 1: out.append(i + 1)
+    return out
+
+## Tạo thùng/ô kính. Ô đang có món (save cũ) hoặc ô máy thì để mở; ô trống được lấp món dưới thùng/kính.
+func _fog_init() -> void:
+    fog.resize(CELL_COUNT)
+    fog.fill(0)
+    var open_cells := [0, 1, 5, 6, 7, 13, 24, 42, 48]
+    for r in range(2, 5):
+        for c in range(1, 6):
+            open_cells.append(r * COLUMNS + c)
+    for i in CELL_COUNT:
+        if open_cells.has(i) or gens.is_generator(i) or board[i] != 0:
+            continue
+        var row := int(float(i) / COLUMNS)
+        fog[i] = 3 if row == 5 else (5 if row == 6 else 2)
+        board[i] = rng.randi_range(1, 2) if rng.randf() < 0.75 else 3
+        board_kinds[i] = rng.randi_range(0, 2)
+    _fog_spread()
+    _fog_level_unlock()
+
+func _fog_spread() -> void:
+    for i in CELL_COUNT:
+        if fog[i] == 0:
+            for n in _neighbors(i):
+                if fog[n] == 2:
+                    fog[n] = 1
+
+func _fog_open(i: int) -> void:
+    fog[i] = 0
+    for n in _neighbors(i):
+        if fog[n] == 2:
+            fog[n] = 1
+            if fx != null:
+                fx.merge_pop(cells[n], Chains.icon(board_kinds[n], board[n]))
+
+func _fog_level_unlock() -> int:
+    var n := 0
+    for i in fog.size():
+        if fog[i] >= 3 and kitchen_level >= fog[i]:
+            fog[i] = 1
+            n += 1
+    return n
+
+## Giữ fog khớp bàn: ô máy hoặc ô trống thì không che.
+func _fog_sanitize() -> void:
+    if fog.size() != CELL_COUNT:
+        return
+    for i in CELL_COUNT:
+        if fog[i] != 0 and (gens.is_generator(i) or board[i] <= 0):
+            fog[i] = 0
+
+func _on_locked_pressed(index: int) -> void:
+    var f := fog[index]
+    if f == 1:
+        if selected >= 0 and _can_merge(selected, index):
+            var a := selected
+            selected = -1
+            _do_move(a, index)
+            return
+        var nm: String = Chains.name_of(board_kinds[index], board[index])
+        if _glass_confirm == index and gems >= GLASS_GEM_COST:
+            gems -= GLASS_GEM_COST
+            _glass_confirm = -1
+            _fog_open(index)
+            sfx.play("gift")
+            fx.merge_pop(cells[index], _cell_texture(index))
+            status_label.text = "Đã mở ô kính bằng %d kim cương!" % GLASS_GEM_COST
+            _refresh()
+            _save_game()
+            return
+        _glass_confirm = index
+        sfx.play("pick")
+        status_label.text = "Ô kính: kéo %s (cấp %d) giống hệt vào để mở." % [nm, board[index]]
+        if gems >= GLASS_GEM_COST:
+            status_label.text += " Hoặc chạm lần nữa: mở bằng %d 💎 (có %d)." % [GLASS_GEM_COST, gems]
+        info_label.text = "%s (Cấp %d) · đang trong ô kính" % [nm, board[index]]
+    elif f == 2:
+        sfx.play("error")
+        status_label.text = "Thùng hàng: mở ô kính bên cạnh là thùng lộ ra."
+    else:
+        sfx.play("error")
+        status_label.text = "Thùng số %d: mở khi bếp đạt cấp %d (giờ cấp %d)." % [f, f, kitchen_level]
+
+func _update_energy_label() -> void:
+    if energy_label == null:
+        return
+    if energy >= MAX_ENERGY:
+        energy_label.text = ("⚡ %d" % energy) if energy <= MAX_ENERGY else ("⚡ %d (+quà)" % energy)
+    else:
+        var left := int(ceil(ENERGY_REGEN_SECONDS - energy_progress))
+        energy_label.text = "⚡ %d · %d:%02d" % [energy, int(left / 60.0), left % 60]
+
+func _item_info(index: int) -> String:
+    var kind := board_kinds[index]
+    var tier := board[index]
+    var s := "%s (Cấp %d)" % [Chains.name_of(kind, tier), tier]
+    var nxt: Dictionary = Chains.next_item(kind, tier)
+    if int(nxt.get("tier", 0)) > tier:
+        s += " · ghép 2 cái ra %s (Cấp %d)" % [Chains.name_of(kind, int(nxt["tier"])), int(nxt["tier"])]
+    else:
+        s += " · cấp cao nhất!"
+    return s
 
 ## town.gd gọi khi bấm "Bắt đầu" xây: đủ xu thì trừ và trả true.
 func spend_coins(cost: int) -> bool:
@@ -136,6 +301,8 @@ func _on_town_task(energy_reward: int, area_finished: bool) -> void:
     energy = mini(energy + energy_reward, ENERGY_CAP)
     if sfx != null:
         sfx.play("merge")
+    if area_finished:
+        gems = clampi(gems + 20, 0, COIN_CAP)
     if area_finished and chest != null:
         chest.open(kitchen_level + 1)
         if chest.is_open():
@@ -282,6 +449,7 @@ func _process(delta: float) -> void:
         _tick_accum = 0.0
         if gens.tick():
             _refresh()
+        _update_energy_label()
     if energy >= MAX_ENERGY:
         energy_progress = 0.0
         return
@@ -393,10 +561,11 @@ func _build_ui() -> void:
         grid.add_child(cell)
         cells.append(cell)
 
-    var hint_label := _label("Chạm MÁY ⚙ để lấy nguyên liệu · Kéo 2 món giống nhau để ghép · Kéo món vào khách để giao", 13, Color("#a8bac7"))
-    hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    layout.add_child(hint_label)
+    info_label = _label("Chạm MÁY ⚙ để lấy nguyên liệu · Kéo 2 món giống nhau để ghép · Kéo món vào khách để giao", 13, Color("#a8bac7"))
+    info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    info_label.custom_minimum_size.y = 36
+    layout.add_child(info_label)
 
     var bottom := HBoxContainer.new()
     bottom.add_theme_constant_override("separation", 6)
@@ -453,19 +622,49 @@ func _panel(color: Color, radius: int) -> StyleBoxFlat:
 func _refresh() -> void:
     energy_label.text = ("⚡ %d" % energy) if energy <= MAX_ENERGY else ("⚡ %d (+quà)" % energy)
     coin_label.text = "%d xu" % coins
+    _update_energy_label()
     if town != null:
         town.refresh()
     level_bar.set_progress(kitchen_level, orders_on_level, ORDERS_PER_LEVEL)
     orders.set_max_tier(order_tier)
     orders.set_kinds(Chains.unlocked_kinds(kitchen_level), Callable(Chains, "name_of"))
+    orders.update_ready()
     serve_button.disabled = selected < 0 or board[selected] <= 0 or _order_for(selected) < 0
     for index in CELL_COUNT:
         var cell := cells[index]
         cell.remove_theme_stylebox_override("hover")
+        cell.remove_theme_color_override("icon_normal_color")
+        cell.remove_theme_color_override("icon_hover_color")
+        cell.add_theme_font_size_override("font_size", 11)
         if gens.is_generator(index):
             gens.decorate(cell, index)
             continue
         cell.remove_theme_color_override("font_color")
+        if is_locked(index):
+            cell.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+            if fog[index] == 1:
+                cell.text = ""
+                cell.icon = Chains.icon(board_kinds[index], board[index])
+                cell.add_theme_constant_override("icon_max_width", 34)
+                cell.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0.55))
+                cell.add_theme_color_override("icon_hover_color", Color(1, 1, 1, 0.7))
+                var gs := _panel(Color(0.72, 0.88, 0.96, 0.35), 8)
+                gs.set_border_width_all(2)
+                gs.border_color = Color(0.85, 0.96, 1.0, 0.9) if index != _glass_confirm else Color("#c58bff")
+                cell.add_theme_stylebox_override("normal", gs)
+                cell.add_theme_stylebox_override("hover", gs)
+                cell.tooltip_text = "Ô kính"
+            else:
+                cell.icon = BOX_TEX
+                cell.text = str(fog[index]) if fog[index] >= 3 else ""
+                cell.add_theme_font_size_override("font_size", 18)
+                cell.add_theme_color_override("font_color", Color("#fff4dc"))
+                cell.add_theme_constant_override("icon_max_width", 30 if fog[index] >= 3 else 38)
+                var bs := _panel(Color("#9c7448"), 8)
+                cell.add_theme_stylebox_override("normal", bs)
+                cell.add_theme_stylebox_override("hover", bs)
+                cell.tooltip_text = "Thùng hàng"
+            continue
         cell.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
         cell.add_theme_constant_override("icon_max_width", 36)
         var tier := board[index]
@@ -538,6 +737,11 @@ func _on_cell_pressed(index: int) -> void:
     if gens.is_generator(index):
         _tap_generator(index)
         return
+    if is_locked(index):
+        _on_locked_pressed(index)
+        _refresh()
+        return
+    _glass_confirm = -1
     if board[index] == 0:
         if selected >= 0:
             var tex := _cell_texture(selected)
@@ -557,6 +761,7 @@ func _on_cell_pressed(index: int) -> void:
         selected = -1 if selected == index else index
         if selected >= 0:
             status_label.text = "%s — cấp %d. Chạm ô khác để ghép/đổi chỗ, hoặc GIAO." % [Chains.name_of(board_kinds[index], board[index]), board[index]]
+            info_label.text = _item_info(index)
     else:
         var a := selected
         selected = -1
@@ -565,7 +770,7 @@ func _on_cell_pressed(index: int) -> void:
     _refresh()
 
 func _cell_get_drag_data(_position: Vector2, index: int) -> Variant:
-    if board[index] <= 0 or gens.is_generator(index):
+    if board[index] <= 0 or gens.is_generator(index) or is_locked(index):
         return null
     var preview: Control = fx.begin_drag(cells[index], _cell_texture(index))
     set_drag_preview(preview)
@@ -577,6 +782,8 @@ func _cell_can_drop_data(_position: Vector2, data: Variant, destination: int) ->
         return false
     var source := int(data["from"])
     var valid := source >= 0 and source < CELL_COUNT and source != destination and board[source] > 0
+    if valid and is_locked(destination):
+        valid = fog[destination] == 1 and _can_merge(source, destination)
     if valid:
         fx.hover(cells[destination], _can_merge(source, destination))
     return valid
@@ -584,6 +791,8 @@ func _cell_can_drop_data(_position: Vector2, data: Variant, destination: int) ->
 func _cell_drop_data(_position: Vector2, data: Variant, destination: int) -> void:
     var source := int(data["from"])
     if source < 0 or source >= CELL_COUNT or source == destination or board[source] <= 0 or gens.is_generator(destination):
+        return
+    if is_locked(destination) and not (fog[destination] == 1 and _can_merge(source, destination)):
         return
     fx.dropped()
     selected = -1
@@ -615,7 +824,10 @@ func _can_merge(source: int, destination: int) -> bool:
 func _move_or_merge(source: int, destination: int) -> void:
     if source < 0 or source >= CELL_COUNT or destination < 0 or destination >= CELL_COUNT or source == destination or board[source] <= 0:
         return
-    if gens.is_generator(source) or gens.is_generator(destination):
+    if gens.is_generator(source) or gens.is_generator(destination) or is_locked(source):
+        return
+    var unlock_glass := is_locked(destination)
+    if unlock_glass and not (fog[destination] == 1 and _can_merge(source, destination)):
         return
     if _can_merge(source, destination):
         var next: Dictionary = Chains.next_item(board_kinds[destination], board[destination])
@@ -626,6 +838,9 @@ func _move_or_merge(source: int, destination: int) -> void:
             energy += 1
         _add_coins(board[destination])
         status_label.text = "Ghép ra %s! +%d xu" % [Chains.name_of(board_kinds[destination], board[destination]), board[destination]]
+        if unlock_glass:
+            _fog_open(destination)
+            status_label.text = "Mở ô kính! " + status_label.text
     else:
         var temporary := board[destination]
         board[destination] = board[source]
@@ -676,6 +891,8 @@ func _on_order_delivered(source: int, _reward: int) -> void:
         kitchen_level += 1
         orders_on_level = 0
         status_label.text = "Lên cấp bếp %d! Mở rương quà nhé." % kitchen_level
+        if _fog_level_unlock() > 0:
+            status_label.text += " Thùng số %d đã mở thành ô kính!" % kitchen_level
         chest.open(kitchen_level)
     else:
         status_label.text = "Giao %s thành công! +%d xu." % [Chains.name_of(kind, tier), reward]
@@ -746,7 +963,9 @@ func _game_state() -> Dictionary:
             "kitchen_level": kitchen_level, "orders_on_level": orders_on_level, "order_tier": order_tier,
             "energy_progress": energy_progress, "last_energy_time": last_energy_time, "generators": gens.get_state(),
             "save_revision": _save_revision, "local_sync_pending": local_state_dirty,
-            "shop_applied_grants": _shop_applied_grants}
+            "shop_applied_grants": _shop_applied_grants, "gems": gems, "spin_next": spin_next}
+    if fog.size() == CELL_COUNT:
+        state["fog"] = fog
     if orders != null:
         state["orders"] = orders.get_state()
     if chest != null:
@@ -825,6 +1044,14 @@ func _apply_game_state(data: Dictionary) -> bool:
             if gid is String and not _shop_applied_grants.has(gid):
                 _shop_applied_grants.append(gid)
     gens.set_state(data.get("generators"))
+    gems = clampi(int(data.get("gems", gems)), 0, COIN_CAP)
+    spin_next = maxi(0, int(data.get("spin_next", spin_next)))
+    var saved_fog: Variant = data.get("fog", null)
+    if saved_fog is Array and (saved_fog as Array).size() == CELL_COUNT:
+        fog.resize(CELL_COUNT)
+        for i in CELL_COUNT:
+            fog[i] = clampi(int(saved_fog[i]), 0, 999)
+        _fog_sanitize()
     return true
 
 ## Phần lưu của các module tạo sau _load_game (orders, chests): áp khi module đã có.
@@ -860,7 +1087,7 @@ func _load_game() -> void:
     board_kinds.resize(CELL_COUNT)
     board_kinds.fill(-1)
     if not FileAccess.file_exists(SAVE_PATH) and not FileAccess.file_exists(SAVE_PATH + ".bak"):
-        for index in [10, 16, 18, 30, 32, 38]:
+        for index in [16, 18, 23, 25, 30, 32]:
             board[index] = 1
             board_kinds[index] = rng.randi_range(0, 2)
         return

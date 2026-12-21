@@ -86,6 +86,13 @@ func _wanted_kinds() -> Dictionary:
             want[int(o["kind"])] = true
     return want
 
+## acc2 21/12: ô thùng/kính (main.fog). 0 = mở.
+func _fog(cell: int) -> int:
+    var f: Variant = _game.get("fog")
+    if f is Array and cell < (f as Array).size():
+        return int(f[cell])
+    return 0
+
 func _is_gen(cell: int) -> bool:
     var gens = _game.get("gens")
     return gens != null and gens.is_generator(cell)
@@ -103,7 +110,11 @@ func find_pair(only_kinds: Dictionary = {}) -> Array:
             continue
         if not only_kinds.is_empty() and not only_kinds.has(int(kinds[a])):
             continue
+        if _fog(a) >= 2:
+            continue
         for b in range(a + 1, board.size()):
+            if _fog(b) >= 2 or (_fog(a) != 0 and _fog(b) != 0):
+                continue
             if board[b] == t and kinds[b] == kinds[a]:
                 best = [a, b]
                 best_tier = t
