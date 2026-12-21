@@ -175,7 +175,7 @@ func decorate(button: Button, cell: int) -> void:
     var k := int(kinds[0])
     button.icon = Chains.icon(k, 1)
     button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP   # hình trên, số lượt / giờ chờ dưới
-    button.add_theme_constant_override("icon_max_width", 24)
+    button.add_theme_constant_override("icon_max_width", int(maxf(24.0, button.size.x * 0.55)))
     button.add_theme_font_size_override("font_size", 13)
     var left := int(g["charges"])
     button.text = ("⚙%d" % left) if left > 0 else _fmt_time(seconds_left(cell))

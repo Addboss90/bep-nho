@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 20
+const CURRENT_VERSION_CODE := 21
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -64,6 +64,8 @@ var home_button: Button
 ## 2 thùng thường (thành ô kính khi ô bên cạnh mở), >=3 thùng có số = mở khi bếp đạt cấp đó.
 var fog: Array[int] = []
 var intro: CanvasLayer
+var board_decor: Control
+var _decor_pos := Vector2(-1, -1)
 ## Đống quà chờ (món từ phần thưởng lên cấp) + kho 12 ô (acc2 21/12, kiểu game gốc). Mỗi phần tử [kind, tier].
 var reward_stack: Array = []
 var storage: Array = []
@@ -74,7 +76,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.6.4"
+const VERSION_NAME := "0.6.5"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -607,7 +609,10 @@ func _build_ui() -> void:
 
     var board_card := PanelContainer.new()
     board_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    board_card.add_theme_stylebox_override("panel", _panel(Color("#1b2939"), 16))
+    var bc_style := _panel(Color("#bcd9e3"), 16)   # khung bàn sáng kiểu game gốc
+    bc_style.border_color = Color("#8fbccb")
+    bc_style.set_border_width_all(3)
+    board_card.add_theme_stylebox_override("panel", bc_style)
     layout.add_child(board_card)
     var board_margin := MarginContainer.new()
     for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -615,10 +620,13 @@ func _build_ui() -> void:
     board_card.add_child(board_margin)
     var grid := GridContainer.new()
     grid.columns = COLUMNS
-    grid.add_theme_constant_override("h_separation", 4)
-    grid.add_theme_constant_override("v_separation", 4)
+    grid.add_theme_constant_override("h_separation", 0)
+    grid.add_theme_constant_override("v_separation", 0)
     board_margin.add_child(grid)
     board_grid = grid
+    board_decor = preload("res://board_decor.gd").new()   # thùng giấy 3D + chuông kính vẽ đè lên ô
+    board_decor.set("game", self)
+    board_margin.add_child(board_decor)
 
     for index in CELL_COUNT:
         var cell := Button.new()
@@ -725,8 +733,13 @@ func _refresh() -> void:
     orders.set_kinds(Chains.unlocked_kinds(kitchen_level), Callable(Chains, "name_of"))
     orders.update_ready()
     serve_button.disabled = selected < 0 or board[selected] <= 0 or _order_for(selected) < 0
+    # món to gần kín ô như game gốc; nền ô caro sáng, không khung
+    var isz := 36
+    if cells[0].size.x > 10:
+        isz = int(cells[0].size.x * 0.86)
     for index in CELL_COUNT:
         var cell := cells[index]
+        var checker := _panel(Color("#e6f0f4") if (index % COLUMNS + int(float(index) / COLUMNS)) % 2 == 0 else Color("#d5e5ec"), 0)
         cell.remove_theme_stylebox_override("hover")
         cell.remove_theme_color_override("icon_normal_color")
         cell.remove_theme_color_override("icon_hover_color")
@@ -738,48 +751,46 @@ func _refresh() -> void:
         if is_locked(index):
             cell.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
             if fog[index] == 1:
+                # món dưới chuông kính (board_decor vẽ chuông)
                 cell.text = ""
                 cell.icon = Chains.icon(board_kinds[index], board[index])
-                cell.add_theme_constant_override("icon_max_width", 34)
-                cell.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0.55))
-                cell.add_theme_color_override("icon_hover_color", Color(1, 1, 1, 0.7))
-                var gs := _panel(Color(0.72, 0.88, 0.96, 0.35), 8)
-                gs.set_border_width_all(2)
-                gs.border_color = Color(0.85, 0.96, 1.0, 0.9) if index != _glass_confirm else Color("#c58bff")
-                cell.add_theme_stylebox_override("normal", gs)
-                cell.add_theme_stylebox_override("hover", gs)
+                cell.add_theme_constant_override("icon_max_width", int(isz * 0.78))
+                cell.add_theme_color_override("icon_normal_color", Color(0.9, 0.95, 1.0, 0.8))
+                cell.add_theme_color_override("icon_hover_color", Color(0.9, 0.95, 1.0, 0.9))
+                cell.add_theme_stylebox_override("normal", checker)
+                cell.add_theme_stylebox_override("hover", checker)
                 cell.tooltip_text = "Ô kính"
             else:
-                cell.icon = BOX_TEX
-                cell.text = str(fog[index]) if fog[index] >= 3 else ""
-                cell.add_theme_font_size_override("font_size", 18)
-                cell.add_theme_color_override("font_color", Color("#fff4dc"))
-                cell.add_theme_constant_override("icon_max_width", 30 if fog[index] >= 3 else 38)
-                var bs := _panel(Color("#9c7448"), 8)
-                cell.add_theme_stylebox_override("normal", bs)
-                cell.add_theme_stylebox_override("hover", bs)
-                cell.tooltip_text = "Thùng hàng"
+                # thùng giấy do board_decor vẽ
+                cell.icon = null
+                cell.text = ""
+                cell.add_theme_stylebox_override("normal", checker)
+                cell.add_theme_stylebox_override("hover", checker)
+                cell.tooltip_text = "Thùng hàng (mở ở cấp bếp %d)" % fog[index] if fog[index] >= 3 else "Thùng hàng"
             continue
         cell.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
-        cell.add_theme_constant_override("icon_max_width", 36)
+        cell.add_theme_constant_override("icon_max_width", isz)
         var tier := board[index]
         if tier <= 0:
             cell.text = ""
             cell.icon = null
             cell.tooltip_text = "Ô trống"
-            cell.add_theme_stylebox_override("normal", _panel(Color("#203141"), 8))
-            cell.add_theme_stylebox_override("hover", _panel(Color("#2a3d50"), 8))
+            cell.add_theme_stylebox_override("normal", checker)
+            cell.add_theme_stylebox_override("hover", checker)
             continue
         cell.text = ""
         var kind := clampi(board_kinds[index], 0, Chains.chain_count() - 1)
         cell.icon = Chains.icon(kind, tier)
         cell.tooltip_text = "%s — cấp %d" % [Chains.name_of(kind, tier), tier]
-        var style := _panel(TILE_COLORS[mini(tier - 1, TILE_COLORS.size() - 1)], 8)
+        var style := checker
         if index == selected:
+            style = _panel(checker.bg_color, 8)
             style.set_border_width_all(3)
-            style.border_color = Color("#fff1a6")
+            style.border_color = Color("#38c7e8")   # khung chọn xanh như game gốc
         cell.add_theme_stylebox_override("normal", style)
         cell.add_theme_stylebox_override("hover", style)
+    if board_decor != null:
+        board_decor.queue_redraw()
 
 func _food_texture(kind: int) -> Texture2D:
     return Chains.icon(clampi(kind, 0, Chains.chain_count() - 1), 1)
