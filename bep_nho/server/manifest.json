@@ -1,7 +1,7 @@
 {
-    "version_code":  34,
-    "version_name":  "0.7.8",
+    "version_code":  35,
+    "version_name":  "0.7.9",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "25d58818774c638b596d9477aca0245feacb972a8e3685274ca723e784e3df22",
-    "notes":  "Nhi Anh nhắc mẹ đi ngủ sớm hơn: chơi 5 phút hoặc 2 phút không chạm; Nhắc lại sau = 3 phút."
+    "sha256":  "0708cc681133f862643b4d4a0a2cf2c5dc65d30779044940c3beb8f7c73ceda8",
+    "notes":  "Bảng nhắc đi ngủ có tranh mới: Nhi Anh ngái ngủ trên giường."
 }

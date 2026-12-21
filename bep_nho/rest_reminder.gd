@@ -16,6 +16,8 @@ const LINE := "Mẹ buồn ngủ chưa ? Mẹ đi ngủ nha, ngủ sớm đẹp 
 ## Ảnh bé: ưu tiên ảnh đã tách nền trong suốt (đặt file này vào là tự dùng), không có thì dùng ảnh cắt tạm từ intro.
 const IMG_CUTOUT := "res://assets/characters/nhi_anh.png"
 const IMG_FALLBACK := "res://assets/characters/nhi_anh_tam.png"
+## 22/12 chủ vẽ: bé Nhi Anh ngái ngủ trên giường (cả cảnh phòng ngủ, đã bo góc). Có ảnh này thì dùng làm tranh lớn.
+const IMG_SLEEP := "res://assets/characters/nhi_anh_ngu.png"
 
 var idle_time := 0.0        # giây kể từ lần tương tác cuối
 var play_time := 0.0        # giây chơi trong lần mở game này (không tính lúc nền / tắt)
@@ -122,10 +124,12 @@ func _build() -> Control:
     panel.add_child(box)
 
     # bé Nhi Anh + tay vẫy + tim bay
+    var sleep_scene := ResourceLoader.exists(IMG_SLEEP)
     var stage := Control.new()
-    stage.custom_minimum_size = Vector2(0, 190)
+    var inner_w := panel.custom_minimum_size.x - 36.0
+    stage.custom_minimum_size = Vector2(0, minf(inner_w * 430.0 / 512.0, 330.0) if sleep_scene else 190.0)
     box.add_child(stage)
-    var path := IMG_CUTOUT if ResourceLoader.exists(IMG_CUTOUT) else IMG_FALLBACK
+    var path := IMG_SLEEP if sleep_scene else (IMG_CUTOUT if ResourceLoader.exists(IMG_CUTOUT) else IMG_FALLBACK)
     var girl := TextureRect.new()
     girl.texture = load(path) if ResourceLoader.exists(path) else null
     girl.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -133,7 +137,7 @@ func _build() -> Control:
     girl.size = Vector2(170, 190)
     stage.add_child(girl)
     var hand := Label.new()
-    hand.text = "👋"
+    hand.text = "💤" if sleep_scene else "👋"
     hand.add_theme_font_size_override("font_size", 40)
     stage.add_child(hand)
     var hearts: Array = []
@@ -145,15 +149,27 @@ func _build() -> Control:
         stage.add_child(h)
         hearts.append(h)
     stage.resized.connect(func() -> void:
+        if sleep_scene:
+            girl.size = stage.size
+            girl.pivot_offset = stage.size * 0.5
         girl.position = Vector2((stage.size.x - girl.size.x) * 0.5, 0)
-        hand.position = girl.position + Vector2(girl.size.x - 30, 40)
+        hand.position = girl.position + (Vector2(girl.size.x * 0.66, 14) if sleep_scene else Vector2(girl.size.x - 30, 40))
         hand.pivot_offset = Vector2(14, 40)
         for i in hearts.size():
             (hearts[i] as Label).position = girl.position + Vector2(-10 + i * 90, 120))
     # nhún + chớp mắt (dùng lại hiệu ứng avatar chung)
     var fx_script: Script = load("res://avatar_fx.gd")
-    if fx_script != null and girl.texture != null:
+    if fx_script != null and girl.texture != null and not sleep_scene:
         fx_script.call("attach", girl)
+    if sleep_scene:
+        # tranh thở nhẹ, chữ Zzz bay lên lắc lư
+        var br := root.create_tween().set_loops()
+        br.tween_property(girl, "scale", Vector2(1.015, 1.015), 1.6).set_trans(Tween.TRANS_SINE)
+        br.tween_property(girl, "scale", Vector2.ONE, 1.6).set_trans(Tween.TRANS_SINE)
+        var zz := root.create_tween().set_loops()
+        zz.tween_property(hand, "modulate:a", 1.0, 0.4).from(0.0)
+        zz.parallel().tween_property(hand, "position:y", -2.0, 2.0).from(30.0)
+        zz.tween_property(hand, "modulate:a", 0.0, 0.5)
     # vẫy tay + tim bay lên lặp lại
     _anim = root.create_tween().set_loops()
     _anim.tween_property(hand, "rotation", 0.5, 0.25).set_trans(Tween.TRANS_SINE)
