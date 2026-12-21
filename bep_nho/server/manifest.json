@@ -1,7 +1,7 @@
 {
-    "version_code":  24,
-    "version_name":  "0.6.8",
+    "version_code":  25,
+    "version_name":  "0.6.9",
     "apk_url":  "https://116.118.3.75:8301/bep_nho_debug.apk",
-    "sha256":  "ff9b9b4056f4535f256ff4f1686045f89df3674ab59b9847bbb5ed4ad4a71b4e",
-    "notes":  "Thẻ khách đẹp hơn: ảnh to, nhãn tên xanh, nền sáng; Mi Mi, Mì, Vằn dùng ảnh pet mới."
+    "sha256":  "baa98e796347b47e0ef2592580dffa36d2a26332f811764cecac109d3f224e70",
+    "notes":  "Bỏ thùng giấy trên bàn: thêm nhiều ô trống để ghép món."
 }

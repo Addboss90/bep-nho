@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 24
+const CURRENT_VERSION_CODE := 25
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -77,7 +77,7 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.6.8"
+const VERSION_NAME := "0.6.9"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -227,6 +227,15 @@ func _fog_init() -> void:
         board_kinds[i] = rng.randi_range(0, 2)
     _fog_spread()
     _fog_level_unlock()
+    _remove_boxes()
+
+## 21/12 chủ: bỏ thùng giấy. Ô thùng (fog >= 2) thành ô trống; món độn dưới thùng bỏ đi. Ô kính giữ nguyên.
+func _remove_boxes() -> void:
+    for i in mini(fog.size(), CELL_COUNT):
+        if fog[i] >= 2:
+            fog[i] = 0
+            board[i] = 0
+            board_kinds[i] = -1
 
 func _fog_spread() -> void:
     for i in CELL_COUNT:
@@ -255,6 +264,7 @@ func _fog_level_unlock() -> int:
 func _fog_sanitize() -> void:
     if fog.size() != CELL_COUNT:
         return
+    _remove_boxes()
     for i in CELL_COUNT:
         if fog[i] != 0 and (gens.is_generator(i) or board[i] <= 0):
             fog[i] = 0
