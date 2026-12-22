@@ -25,6 +25,8 @@ const DEFAULT_LAYOUT := [
     {"cell": 42, "kinds": [3], "unlock": 2},       # góc dưới trái: Cà chua
     {"cell": 48, "kinds": [4], "unlock": 3},       # góc dưới phải: Sữa & phô mai
     {"cell": 24, "kinds": [5, 6], "unlock": 4},    # giữa bàn: Bánh ngọt + Món đặc biệt
+    {"cell": 3, "kinds": [7, 8], "unlock": 7},     # giữa hàng trên: Cơm tấm + Bún & hải sản (cấp 10)
+    {"cell": 45, "kinds": [9, 10], "unlock": 13},  # giữa hàng dưới: Chè & trà sữa + Bánh quê (cấp 16)
 ]
 
 var columns := 7
@@ -32,6 +34,7 @@ var rows := 7
 var _gens: Array = []      # {"cell", "kinds", "charges", "max", "recharge", "refill_at" (unix, 0 = không chờ)}
 var _last_tap := 0.0
 var recharge_mult := 1.0   # >1 = máy nạp lượt nhanh hơn (chỉ dùng khi UNLIMITED = false)
+var kitchen_level := 999   # máy 2 chuỗi chỉ nhả chuỗi đã mở ở cấp bếp này (ensure_layout đặt)
 var tier2_bonus := 0.0     # cộng thêm cơ hội ra món cấp 2 (lợi ích khu đã xây, main.gd đặt)
 var _rng := RandomNumberGenerator.new()
 
@@ -53,10 +56,11 @@ func add_generator(cell: int, kinds: Array, max_charges := DEFAULT_CHARGES, rech
 ## Trả về danh sách ô vừa đặt máy mới (main.gd cần dọn món đang nằm ở đó trước: xem relocate_items_from).
 ## board (tuỳ chọn): nếu ô của máy mới đang có món mà bàn không còn ô trống thì CHỜ, chưa đặt máy
 ## (acc3 21/12, soát lỗi 2 #2: trước đây món ở ô đó bị xoá). Gọi lại sau khi bàn có chỗ.
-func ensure_layout(kitchen_level: int, board: Array = []) -> Array:
+func ensure_layout(level: int, board: Array = []) -> Array:
+    kitchen_level = level
     var added := []
     for g in DEFAULT_LAYOUT:
-        if kitchen_level >= int(g["unlock"]) and not is_generator(int(g["cell"])):
+        if level >= int(g["unlock"]) and not is_generator(int(g["cell"])):
             var c := int(g["cell"])
             if not board.is_empty() and c < board.size() and int(board[c]) > 0 and nearest_empty(board, c) < 0:
                 continue
@@ -138,7 +142,7 @@ func tap(cell: int, board: Array, energy: int) -> Dictionary:
     if now - _last_tap < TAP_COOLDOWN:
         return {"ok": false, "reason": ""}   # bấm đúp quá nhanh: lặng lẽ bỏ qua
     _last_tap = now
-    var kinds: Array = g["kinds"]
+    var kinds: Array = open_kinds(g["kinds"])
     var kind := int(kinds[_rng.randi_range(0, kinds.size() - 1)])
     var tier := 2 if _rng.randf() < TIER2_CHANCE + tier2_bonus else 1
     if not UNLIMITED:
@@ -147,6 +151,12 @@ func tap(cell: int, board: Array, energy: int) -> Dictionary:
         g["refill_at"] = int(Time.get_unix_time_from_system()) + int(float(g["recharge"]) / maxf(1.0, recharge_mult))
     produced.emit(cell, slot, kind, tier)
     return {"ok": true, "reason": "Máy nhả %s." % Chains.name_of(kind, tier), "slot": slot, "kind": kind, "tier": tier, "energy_cost": 1}
+
+## Các chuỗi trong ks đã mở ở cấp bếp hiện tại (không có chuỗi nào thì trả nguyên ks để máy không kẹt).
+func open_kinds(ks: Array) -> Array:
+    var on := Chains.unlocked_kinds(kitchen_level)
+    var out := ks.filter(func(k: Variant) -> bool: return int(k) in on)
+    return out if not out.is_empty() else ks
 
 func charges(cell: int) -> int:
     var gi := _find(cell)
@@ -158,7 +168,7 @@ func charges(cell: int) -> int:
 ## Các chuỗi (kind) máy ở ô này nhả ra; [] nếu không phải máy. (acc3: hint_fx dùng để chỉ máy ra món khách cần)
 func kinds_at(cell: int) -> Array:
     var gi := _find(cell)
-    return (_gens[gi]["kinds"] as Array).duplicate() if gi >= 0 else []
+    return (open_kinds(_gens[gi]["kinds"]) as Array).duplicate() if gi >= 0 else []
 
 func seconds_left(cell: int) -> int:
     var gi := _find(cell)

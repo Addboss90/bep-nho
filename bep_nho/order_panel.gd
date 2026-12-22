@@ -12,9 +12,11 @@ extends PanelContainer
 ## Lưu/nạp: orders.get_state() -> Array; orders.set_state(arr)
 
 signal order_delivered(source_cell: int, reward: int)
+signal story_tapped()   # chạm dải báo "khách kể chuyện mới"
 signal dish_tapped(kind: int, tier: int, customer: String)   # chạm thẻ khách -> main.gd mở dish_info.gd
 
 const SLOTS := 3
+var last_who := -1   # khách vừa được giao (đặt trước khi phát order_delivered)
 var _avfx: Array = []
 
 ## Lên cấp: mọi khách đang chờ cười tươi + vệt sáng quanh ảnh.
@@ -93,7 +95,7 @@ func _tap_ready(i: int) -> void:
 func _init() -> void:
     _rng.randomize()
     var sb := StyleBoxFlat.new()
-    sb.bg_color = Color("#bfe3f0")   # dải khách sáng kiểu game gốc
+    sb.bg_color = Color(1.0, 0.95, 0.85, 0.35)   # dải khách sáng kiểu game gốc
     sb.set_corner_radius_all(14)
     sb.content_margin_left = 8
     sb.content_margin_right = 8
@@ -171,7 +173,8 @@ func deliver(i: int, source: int) -> bool:
     if not _matches(i, source):
         return false
     var o: Dictionary = _orders[i]
-    var reward: int = 6 + int(o["tier"]) * 6
+    var reward: int = _reward(o)
+    last_who = int(o["who"])
     _thank(i)
     # acc3 21/12 (Codex soát lỗi #1): thay khách TRƯỚC khi báo, để main.gd lưu game thấy đơn mới chứ không phải đơn đã giao.
     _orders[i] = _new_order()
@@ -208,6 +211,12 @@ func _matches(i: int, source: int) -> bool:
 
 # ------------------------------------------------------------------ vẽ
 
+## Xu thật sự nhận được (main.gd order_value: gồm % lợi ích khu); game không có hàm đó thì dùng công thức cũ.
+func _reward(o: Dictionary) -> int:
+    if _game != null and _game.has_method("order_value"):
+        return int(_game.order_value(int(o["kind"]), int(o["tier"])))
+    return 6 + int(o["tier"]) * 6
+
 func _new_order() -> Dictionary:
     var lo := maxi(1, _max_tier - 1)
     var kind := _rng.randi_range(0, maxi(_names.size() - 1, 0))
@@ -224,6 +233,33 @@ func _new_order() -> Dictionary:
             free.append(w)
     var who: int = free[_rng.randi_range(0, free.size() - 1)] if not free.is_empty() else _rng.randi_range(FIRST_ACTIVE, CUSTOMERS.size() - 1)
     return {"kind": kind, "tier": _rng.randi_range(lo, _max_tier), "who": who}
+
+## Dải báo nổi 5 giây trên bảng khách; chạm để đọc chuyện.
+func story_note(t: String) -> void:
+    var b := Button.new()
+    b.text = t + "  ▶ Đọc"
+    b.focus_mode = Control.FOCUS_NONE
+    b.add_theme_font_size_override("font_size", 16)
+    for st in ["font_color", "font_hover_color", "font_pressed_color"]:
+        b.add_theme_color_override(st, Color.WHITE)
+    var s := StyleBoxFlat.new()
+    s.bg_color = Color("#d9577f")
+    s.set_corner_radius_all(14)
+    s.set_content_margin_all(10)
+    for st in ["normal", "hover", "pressed"]:
+        b.add_theme_stylebox_override(st, s)
+    b.z_index = 60
+    b.top_level = true
+    add_child(b)
+    b.reset_size()
+    b.global_position = Vector2((get_viewport_rect().size.x - b.size.x) * 0.5, global_position.y - 26.0)
+    b.pressed.connect(func() -> void:
+        story_tapped.emit()
+        b.queue_free())
+    var tw := b.create_tween()
+    tw.tween_interval(5.0)
+    tw.tween_property(b, "modulate:a", 0.0, 0.4)
+    tw.tween_callback(b.queue_free)
 
 func _redraw_all() -> void:
     for i in SLOTS:
@@ -342,14 +378,14 @@ func _redraw(i: int) -> void:
     q.mouse_filter = Control.MOUSE_FILTER_IGNORE
     want.add_child(q)
     var rw := Label.new()
-    rw.text = "+%d xu" % (6 + o["tier"] * 6)
+    rw.text = "+%d xu" % _reward(o)
     rw.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     rw.add_theme_font_size_override("font_size", 12)
     rw.add_theme_color_override("font_color", Color("#d9822b"))
     rw.mouse_filter = Control.MOUSE_FILTER_IGNORE
     box.add_child(rw)
     var ok_b := Button.new()
-    ok_b.text = "✓ Giao  +%d" % (6 + o["tier"] * 6)
+    ok_b.text = "✓ Giao  +%d" % _reward(o)
     ok_b.add_theme_font_size_override("font_size", 13)
     ok_b.add_theme_color_override("font_color", Color.WHITE)
     for st in ["normal", "hover", "pressed"]:

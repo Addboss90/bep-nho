@@ -13,3 +13,9 @@ Mã gameplay, biểu tượng và giao diện trong prototype do dự án tự d
 - assets/vo.svg: ảnh "Vợ" cho bản bạn bè (người chơi nam) — Claude acc3 tự vẽ bằng code, 22/12/2026.
 
 - assets/customers/6-24.png, chong.png, vo.png, guide_nhi_anh.png, characters/nhi_anh_tam.png: cắt + tách nền từ tranh 24 nhân vật chủ gửi 22/12/2026 (gốc: ve_tranh/goc/nhan_vat_24_20261222.png).
+
+- assets/pets/meo_{chuot,gao,xoai,maymay}_*.png: tô lại lông từ tranh meo_tam / meo_vang của chủ (ve_tranh/to_long_pet.py, Claude acc3, 22/12/2026).
+- 0.9.0 (22/12/2026): 28 hình món Việt assets/chains/{comtam,bun,che,banhque}_*.svg do acc2 tự vẽ bằng mã SVG; sân trang trí vẽ bằng code (trang_tri.gd); lời chuyện khách tự viết.
+- assets/town/k7_1..6.png (22/12/2026): tranh khu Bãi biển chủ nhờ vẽ bằng AI, cắt từ ve_tranh/goc/khu7_baibien_20261222.png.
+- assets/nen_bep.jpg: vẽ lại kiểu ảnh chụp từ ảnh "BẾP NHỎ" chủ gửi, bằng FLUX.2-klein-4B (Apache 2.0) chạy trên máy nhà D:\AI_ve_tranh (Claude acc3, 22/12/2026).
+- assets/than/*.png (22/12/2026): toàn thân 19 khách + 2 đầu bếp + 2 người làm vườn, acc2 vẽ bằng FLUX.2-klein-4B tại máy, mẫu là tranh 24 nhân vật và ảnh dáng người chủ gửi (ve_tranh/goc/nhan_vat_24_20261222.png, than_nguoi_mau_20261222.png).

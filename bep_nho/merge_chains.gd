@@ -1,7 +1,7 @@
 extends RefCounted
 ## Chuỗi ghép theo nhóm của Bếp Nhỏ (acc3 viết, file riêng). Tên/hình tự đặt, không lấy của game nào khác.
 ##
-## 7 chuỗi khớp đúng 7 "loại" (board_kinds 0..6) mà main.gd đang dùng; mỗi chuỗi 7 cấp (board 1..7).
+## 7 chuỗi đầu khớp đúng 7 "loại" (board_kinds 0..6) mà main.gd đang dùng; mỗi chuỗi 7 cấp (board 1..7).
 ## Ghép 2 món CÙNG chuỗi CÙNG cấp -> món cấp kế tiếp của chuỗi đó (next_item). Cấp 7 là món cuối, không ghép nữa.
 ##
 ## Dùng (hàm tĩnh, không cần tạo đối tượng):
@@ -33,6 +33,15 @@ const CHAINS := [
         "items": ["Đường", "Viên kẹo", "Bánh quy", "Bánh su", "Bánh bông lan", "Bánh kem", "Tháp bánh kem"]},
     {"id": "dacbiet", "name": "Món đặc biệt", "color": Color("#7fc8a9"), "unlock": 5,
         "items": ["Lá thơm", "Gia vị", "Nước dùng", "Bát phở", "Phở đặc biệt", "Mâm cỗ", "Tiệc Bếp Nhỏ"]},
+    # 0.9.0 (acc2 22/12): món Việt. Thêm chuỗi thì thêm CUỐI mảng (bản lưu giữ số thứ tự) và nâng MAX_KIND ở server.py TRƯỚC khi phát.
+    {"id": "comtam", "name": "Cơm tấm", "color": Color("#e0b04a"), "unlock": 7,
+        "items": ["Bông lúa", "Gạo tấm", "Cơm trắng", "Cơm tấm bì", "Cơm tấm sườn", "Cơm tấm đặc biệt", "Mâm cơm tấm"]},
+    {"id": "bun", "name": "Bún & hải sản", "color": Color("#f08a5d"), "unlock": 10,
+        "items": ["Con tép", "Con tôm", "Cua biển", "Chả cá", "Bún riêu", "Bún hải sản", "Lẩu hải sản"]},
+    {"id": "che", "name": "Chè & trà sữa", "color": Color("#b98ad6"), "unlock": 13,
+        "items": ["Lá trà", "Ly trà", "Trà sữa", "Trà sữa trân châu", "Chè đậu", "Chè ba màu", "Mâm chè"]},
+    {"id": "banhque", "name": "Bánh quê", "color": Color("#8cbf5a"), "unlock": 16,
+        "items": ["Bột gạo", "Lá chuối", "Bánh ít", "Bánh bèo", "Bánh cuốn", "Bánh xèo", "Mâm bánh quê"]},
 ]
 
 ## Hình cũ của từng loại (main.gd FOOD_ICONS) — dùng khi chưa có hình riêng từng cấp.

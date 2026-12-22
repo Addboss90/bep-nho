@@ -8,9 +8,13 @@ const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạ
 
 const PET_DATA := [
     {"id": "meo_tam", "name": "Mi Mi", "kind": "Mèo tam thể", "unlock": 1},
+    {"id": "meo_chuot", "name": "Chuột", "kind": "Mèo tam thể xám", "unlock": 2},
     {"id": "meo_den", "name": "Mì", "kind": "Mèo đen", "unlock": 3},
+    {"id": "meo_gao", "name": "Gạo", "kind": "Mèo tam thể cam", "unlock": 4},
     {"id": "meo_vang", "name": "Vằn", "kind": "Mèo vàng", "unlock": 5},
+    {"id": "meo_xoai", "name": "Xoài", "kind": "Mèo vằn xám cam", "unlock": 6},
     {"id": "cho", "name": "Lu Lu", "kind": "Chó con", "unlock": 8},
+    {"id": "meo_maymay", "name": "Mây Mây", "kind": "Mèo đen trắng", "unlock": 10},
     {"id": "tho", "name": "Bông", "kind": "Thỏ trắng", "unlock": 12},
 ]
 const XP_PER_LEVEL := 10      # mỗi đơn giao xong khi pet đang đồng hành = +1 kinh nghiệm
@@ -18,12 +22,19 @@ const MAX_LEVEL := 5
 const WALK_SPEED := 1.3       # ô lưới / giây
 const AREA := Rect2(0.6, 3.0, 7.0, 5.4)   # vùng pet đi dạo (ô lưới của khu đang xây, phía trước công trình)
 
+## Phụ việc (0.9.0): lâu lâu pet tha về 1 món quà, hiện 🎁 trên đầu, chạm để nhận. Mèo = nguyên liệu, chó = xu, thỏ = rau củ.
+const HELP_BASE := 660        # giây giữa 2 lần ở cấp 1; mỗi cấp pet nhanh hơn HELP_STEP giây
+const HELP_STEP := 75
+
 signal message(text: String)
+signal helped(what: String, amount: int)   # what: "item" / "coin" / "veg"
 
 var scene: Control            # TownScene (để đổi tọa độ lưới -> màn hình)
 var game: Node
 var selected := "meo_tam"
 var xp := {}
+var help_at := 0              # giờ (unix) pet có quà; 0 = chưa hẹn
+var _gift: Label
 
 var _btn: TextureButton
 var _g := Vector2(3.0, 7.0)   # vị trí pet (ô lưới)
@@ -46,12 +57,18 @@ func _ready() -> void:
     _btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
     _btn.pressed.connect(_on_pet_tapped)
     add_child(_btn)
+    _gift = Label.new()
+    _gift.text = "🎁"
+    _gift.visible = false
+    _gift.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _gift.add_theme_font_size_override("font_size", 30)
+    add_child(_gift)
 
 
 # ------------------------------------------------------------------ dữ liệu
 
 func get_state() -> Dictionary:
-    return {"sel": selected, "xp": xp}
+    return {"sel": selected, "xp": xp, "help": help_at}
 
 
 func set_state(s: Variant) -> void:
@@ -60,6 +77,8 @@ func set_state(s: Variant) -> void:
         var sel := String(d.get("sel", "meo_tam"))
         if _find(sel) >= 0:
             selected = sel
+        var h: Variant = d.get("help", 0)
+        help_at = maxi(0, int(h)) if h is int or h is float else 0
         var x: Variant = d.get("xp", {})
         if x is Dictionary:
             xp = {}
@@ -92,6 +111,32 @@ func level_of(id: String) -> int:
 func pet_name(id: String) -> String:
     var i := _find(id)
     return String(PET_DATA[i]["name"]) if i >= 0 else ""
+
+
+func help_wait() -> int:
+    return HELP_BASE - (level_of(selected) - 1) * HELP_STEP
+
+
+## Có quà chờ nhận. Lần đầu hoặc đồng hồ bị chỉnh lùi thì hẹn lại, không cho quà ngay.
+func help_ready(now := int(Time.get_unix_time_from_system())) -> bool:
+    if help_at <= 0 or help_at - now > HELP_BASE:
+        help_at = now + help_wait()
+    return now >= help_at
+
+
+func take_help() -> bool:
+    if not help_ready():
+        return false
+    help_at = int(Time.get_unix_time_from_system()) + help_wait()   # hẹn lần sau TRƯỚC khi phát quà
+    var lv := level_of(selected)
+    match selected:
+        "cho":
+            helped.emit("coin", 10 + lv * 5)
+        "tho":
+            helped.emit("veg", 2 if lv < 4 else 3)
+        _:
+            helped.emit("item", 1 if lv < 3 else 2)
+    return true
 
 
 ## Gọi khi giao xong 1 đơn: pet đồng hành +1 kinh nghiệm. Trả về true nếu vừa lên cấp.
@@ -198,10 +243,14 @@ func _place() -> void:
     _btn.position = base - Vector2(sz.x * 0.5, sz.y * 0.92 + bob)
     _btn.rotation = rot
     _btn.scale = sc
+    _gift.visible = help_ready()
+    _gift.position = _btn.position + Vector2(sz.x * 0.5 - 20.0, -34.0 + sin(_t * 4.0) * 4.0)
 
 
 func _on_pet_tapped() -> void:
     _set_state("vay", 1.8)
+    if take_help():
+        return
     var nm := pet_name(selected)
     var lines := ["Nhi Anh xoa đầu %s 💗", "%s dụi đầu vào chân Nhi Anh 💕", "Nhi Anh ôm %s một cái thật chặt 🥰", "%s vẫy chào mẹ nè 👋"]
     message.emit(Vai.t(lines[_rng.randi() % lines.size()]) % nm)
@@ -268,7 +317,7 @@ func _build_panel() -> Control:
     head.add_theme_color_override("font_color", Color("#8a4a12"))
     box.add_child(head)
     var sub := Label.new()
-    sub.text = "Pet đồng hành theo bé ở nhà hàng. Mỗi đơn giao xong pet thêm kinh nghiệm."
+    sub.text = "Pet đồng hành theo bé ở nhà hàng. Mỗi đơn giao xong pet thêm kinh nghiệm.\nThấy 🎁 trên đầu pet thì chạm để nhận quà. Pet cấp cao tìm quà nhanh hơn."
     sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     sub.add_theme_font_size_override("font_size", 13)

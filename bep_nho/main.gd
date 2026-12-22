@@ -14,10 +14,10 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 40
+const CURRENT_VERSION_CODE := 42
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
-const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
+const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt", "Cơm tấm", "Bún & hải sản", "Chè & trà sữa", "Bánh quê"]
 const TILE_COLORS := [Color("#35505a"), Color("#467377"), Color("#4b7893"), Color("#76659c"), Color("#b57a42"), Color("#d39c39"), Color("#d76657")]
 
 var board: Array[int] = []
@@ -87,9 +87,15 @@ var dish_info: CanvasLayer   # chạm khách -> món cần nguyên liệu gì
 var area_map: CanvasLayer    # bản đồ các khu
 var book: CanvasLayer        # sổ món
 var weekly: CanvasLayer      # thử thách tuần (weekly_quest.gd, có file mới bật)
-var found: Array = [0, 0, 0, 0, 0, 0, 0]   # cấp món cao nhất từng có của mỗi chuỗi (sổ món)
+var guests: CanvasLayer      # khách quen: chuyện + quà lưu niệm
+var party: CanvasLayer       # đơn đặt tiệc mỗi ngày
+var decor: CanvasLayer       # trang trí sân quán
+var album: CanvasLayer       # album gia đình
+var inside: CanvasLayer      # bên trong công trình đã xây xong
+var party_button: Button
+var found: Array = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # cấp món cao nhất từng có của mỗi chuỗi (sổ món)
 const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
-const VERSION_NAME := "0.8.4"
+const VERSION_NAME := "0.9.0"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -188,10 +194,12 @@ func _ready() -> void:
         weekly.changed.connect(_on_weekly_changed)
         town.weekly_pressed.connect(weekly.open)
         town.show_weekly(weekly.has_claimable())
+    _setup_090()
     dish_info = preload("res://dish_info.gd").new()
     add_child(dish_info)
     dish_info.setup(self)
     orders.dish_tapped.connect(dish_info.open)
+    orders.story_tapped.connect(func() -> void: guests.open_story(_story_who))
     book.item_tapped.connect(dish_info.open.bind(""))
     town.wheel_pressed.connect(func() -> void: wheel.open())
     town.settings_pressed.connect(func() -> void: settings.open())
@@ -199,6 +207,139 @@ func _ready() -> void:
     tut = preload("res://tutorial.gd").new()
     add_child(tut)
     tut.start(_tut_targets())
+
+# ------------------------------------------------------------------ 0.9.0: khách quen, đặt tiệc, trang trí, album, pet phụ việc
+
+func _setup_090() -> void:
+    guests = preload("res://khach_quen.gd").new()
+    add_child(guests)
+    guests.setup()
+    party = preload("res://dat_tiec.gd").new()
+    add_child(party)
+    party.setup(self)
+    decor = preload("res://trang_tri.gd").new()
+    add_child(decor)
+    decor.setup(self)
+    town.attach_yard(decor.san, guests.gifts)
+    album = preload("res://album.gd").new()
+    add_child(album)
+    album.setup(_album_stats)
+    inside = preload("res://ben_trong.gd").new()
+    add_child(inside)
+    inside.setup(town)
+    town.attach_marks(inside.bong)
+    town.inside_pressed.connect(inside.open)
+    area_map.enter_area.connect(inside.open)
+    inside.changed.connect(_save_game)
+    inside.rewarded.connect(_on_inside_reward)
+    for it in _extra_modules():
+        if _pending_state.has(it[0]):
+            it[1].set_state(_pending_state[it[0]])
+    party.roll()
+    guests.unlocked.connect(_on_story)
+    party.delivered.connect(_on_party_item)
+    party.finished.connect(_on_party_done)
+    decor.changed.connect(func() -> void:
+        sfx.play("coin")
+        _refresh()
+        _save_game())
+    decor.view_pressed.connect(town.look_at_yard)
+    town.pets.helped.connect(_on_pet_help)
+    town.extra_pressed.connect(_open_extra)
+    _update_dots()
+
+func _extra_modules() -> Array:
+    return [["guests", guests], ["party", party], ["decor", decor], ["album", album], ["inside", inside]]
+
+func _album_stats() -> Dictionary:
+    return {"served": served, "area": town.area, "story": guests.total_stories(), "party": party.count, "decor": decor.total_owned()}
+
+func _open_extra(id: String) -> void:
+    match id:
+        "khach":
+            guests.open()
+        "tiec":
+            party.open()
+            _save_game()   # tiệc vừa nhận phải được ghi lại
+        "trangtri":
+            decor.open()
+        "album":
+            album.open()
+            _save_game()
+    _update_dots()
+
+func _update_dots() -> void:
+    if party == null or album == null:
+        return
+    var ready: bool = party.has_ready()
+    town.set_dot("tiec", ready)
+    town.set_dot("album", album.has_new())
+    party_button.visible = party.unlocked()
+    party_button.text = "🎉✓" if ready else "🎉"
+
+func _on_inside_reward(energy_add: int, coins_add: int) -> void:
+    energy = mini(energy + maxi(0, energy_add), ENERGY_CAP)
+    _add_coins(maxi(0, coins_add))
+    sfx.play("coin")
+    _refresh()
+    _save_game()
+
+func _on_story(who: int, stage: int) -> void:
+    gems = clampi(gems + int(guests.GEMS[stage - 1]), 0, COIN_CAP)
+    var t := "%s kể chuyện mới! 💎+%d" % [guests.name_of(who), int(guests.GEMS[stage - 1])]
+    if stage == guests.NEED.size():
+        t = "%s tặng quán quà lưu niệm! 💎+%d" % [guests.name_of(who), int(guests.GEMS[stage - 1])]
+        decor.san.queue_redraw()
+    sfx.play("gift")
+    orders.story_note(t)
+    _story_who = who
+
+var _story_who := -1
+
+func _on_party_item(cell: int) -> void:
+    board[cell] = 0
+    board_kinds[cell] = -1
+    selected = -1
+    sfx.play("coin")
+    status_label.text = "Đã giao 1 món cho tiệc."
+    _ensure_generators()
+    _refresh()
+    if not party.paid:
+        _save_game()
+
+func _on_party_done(who: int, coins_add: int, energy_add: int, gems_add: int) -> void:
+    _add_coins(coins_add)
+    _week("coin", coins_add)
+    energy = mini(energy + energy_add, ENERGY_CAP)
+    gems = clampi(gems + gems_add, 0, COIN_CAP)
+    guests.served(who)
+    sfx.play("applause")
+    status_label.text = "Tiệc xong! +%d xu, +%d năng lượng, +%d kim cương." % [coins_add, energy_add, gems_add]
+    _refresh()
+    _save_game()
+
+func _on_pet_help(what: String, amount: int) -> void:
+    var nm: String = town.pets.pet_name(town.pets.selected)
+    var msg := ""
+    if what == "coin" or reward_stack.size() >= 64:   # đống quà đầy thì đổi thành xu
+        var c := amount if what == "coin" else 10
+        _add_coins(c)
+        msg = "%s đào được %d xu! 🎉" % [nm, c]
+    else:
+        var kinds: Array = Chains.unlocked_kinds(kitchen_level)
+        var k := 0 if what == "veg" else int(kinds[rng.randi_range(0, kinds.size() - 1)])
+        reward_stack.append([k, amount])
+        msg = "%s tha về %s! Lấy ở nút THƯỞNG 🎁" % [nm, Chains.name_of(k, amount)]
+    sfx.play("gift")
+    town.pets.message.emit(msg)
+    _refresh()
+    _save_game()
+
+## Xu nhận khi giao 1 món cho khách (thẻ khách cũng ghi đúng số này).
+func order_value(kind: int, tier: int) -> int:
+    var r := Chains.order_reward(kind, tier)
+    var cb := _bonus("coin")
+    return int(ceil(r * (1.0 + cb))) if cb > 0.0 else r
 
 func _tut_targets() -> Dictionary:
     return {"cook": town.cook_button, "spawn": cells[gens.generator_cells()[0]] if not gens.generator_cells().is_empty() else cells[0],
@@ -473,7 +614,7 @@ func _on_town_task(energy_reward: int, area_finished: bool) -> void:
 
 func _notification(what: int) -> void:
     if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-        for o in [dish_info, weekly, book, area_map]:   # Back đóng bảng đang mở trước, không thoát game
+        for o in [dish_info, weekly, book, area_map, guests, party, decor, album, inside]:   # Back đóng bảng đang mở trước, không thoát game
             if o != null and o.is_open():
                 o.close()
                 return
@@ -738,6 +879,15 @@ func _build_ui() -> void:
     background.color = Color("#111b2a")
     background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     add_child(background)
+    # 22/12 chủ: nền bếp như ảnh chụp thật (assets/nen_bep.jpg). Mặt cô đầu bếp nằm giữa phần đầu màn hình
+    # nên các ô phía trên dồn sang 2 cột bên, chừa giữa trống.
+    var photo := TextureRect.new()
+    photo.texture = load("res://assets/nen_bep.jpg")
+    photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+    photo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    add_child(photo)
 
     var margins := MarginContainer.new()
     margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -749,49 +899,68 @@ func _build_ui() -> void:
     layout.add_theme_constant_override("separation", 7)
     margins.add_child(layout)
 
-    var title_row := HBoxContainer.new()
-    title_row.add_theme_constant_override("separation", 6)
-    layout.add_child(title_row)
+    var top := HBoxContainer.new()
+    top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    layout.add_child(top)
+    var left := VBoxContainer.new()
+    var right := VBoxContainer.new()
+    for col in [left, right]:
+        col.custom_minimum_size.x = 128
+        col.add_theme_constant_override("separation", 5)
+    var gap := Control.new()
+    gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    top.add_child(left)
+    top.add_child(gap)
+    top.add_child(right)
     home_button = _button("◀ NHÀ HÀNG", Color("#f5a524"), Color("#3b2005"))
-    home_button.custom_minimum_size = Vector2(118, 40)
+    home_button.custom_minimum_size = Vector2(128, 42)
     home_button.add_theme_font_size_override("font_size", 14)
     home_button.pressed.connect(_on_home_pressed)
-    title_row.add_child(home_button)
-    var title := _label("BẾP NHỎ", 26, Color("#ffe4a3"))
-    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    title_row.add_child(title)
-    stack_button = _button("", Color("#ffd23f"), Color("#5a3410"))
-    stack_button.custom_minimum_size = Vector2(118, 40)
-    stack_button.expand_icon = true
-    stack_button.add_theme_constant_override("icon_max_width", 30)
-    stack_button.add_theme_font_size_override("font_size", 14)
-    stack_button.pressed.connect(_on_stack_pressed)
-    title_row.add_child(stack_button)
-
-    var stats := HBoxContainer.new()
-    stats.add_theme_constant_override("separation", 6)
-    layout.add_child(stats)
+    left.add_child(home_button)
     energy_label = _label("⚡ 12", 14, Color("#fff4dc"))
     coin_label = _label("0 xu", 14, Color("#fff4dc"))
     for label in [energy_label, coin_label]:
-        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        label.custom_minimum_size.y = 44
-        label.add_theme_stylebox_override("normal", _panel(Color("#283f54"), 10))
-        stats.add_child(label)
+        label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        label.custom_minimum_size.y = 29
+        label.add_theme_stylebox_override("normal", _panel(Color(0.12, 0.08, 0.05, 0.78), 10))
+        left.add_child(label)
+    stack_button = _button("", Color("#ffd23f"), Color("#5a3410"))
+    stack_button.custom_minimum_size = Vector2(128, 42)
+    stack_button.expand_icon = true
+    stack_button.add_theme_constant_override("icon_max_width", 30)
+    stack_button.add_theme_font_size_override("font_size", 14)
+    stack_button.add_theme_stylebox_override("disabled", _panel(Color(0.12, 0.08, 0.05, 0.6), 12))
+    stack_button.add_theme_color_override("font_disabled_color", Color("#e8dcc4"))
+    stack_button.pressed.connect(_on_stack_pressed)
+    right.add_child(stack_button)
+    var tools := HBoxContainer.new()
+    tools.add_theme_constant_override("separation", 5)
+    tools.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    right.add_child(tools)
     gift_button = _button(Vai.t("Chồng"), Color("#7ec8f0"), Color("#10283a"))
     gift_button.icon = load(Vai.anh_ban_doi())
     gift_button.expand_icon = true
-    gift_button.add_theme_constant_override("icon_max_width", 34)
+    gift_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    gift_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+    gift_button.add_theme_constant_override("icon_max_width", 36)
+    gift_button.add_theme_font_size_override("font_size", 13)
     gift_button.tooltip_text = Vai.t("Bóc lột chồng lấy năng lượng / xu")
-    gift_button.custom_minimum_size = Vector2(96, 44)
+    gift_button.custom_minimum_size = Vector2(76, 60)
+    gift_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     gift_button.pressed.connect(func() -> void: shop.open())
-    stats.add_child(gift_button)
+    tools.add_child(gift_button)
+    party_button = _button("🎉", Color("#f0a040"), Color("#3b2005"))
+    party_button.custom_minimum_size = Vector2(47, 60)
+    party_button.tooltip_text = "Khách đặt tiệc"
+    party_button.visible = false
+    party_button.pressed.connect(func() -> void: _open_extra("tiec"))
+    tools.add_child(party_button)
     music_button = _button("🎵", Color("#405b6c"), Color("#fff4dc"))
-    music_button.custom_minimum_size = Vector2(48, 44)
+    music_button.custom_minimum_size = Vector2(47, 60)
     music_button.tooltip_text = "Bật/tắt nhạc nền"
-    stats.add_child(music_button)
+    tools.add_child(music_button)
 
     level_bar = preload("res://level_map.gd").new()
     layout.add_child(level_bar)
@@ -804,8 +973,8 @@ func _build_ui() -> void:
 
     var board_card := PanelContainer.new()
     board_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    var bc_style := _panel(Color("#bcd9e3"), 16)   # khung bàn sáng kiểu game gốc
-    bc_style.border_color = Color("#8fbccb")
+    var bc_style := _panel(Color(1.0, 0.95, 0.85, 0.55), 16)   # khung bàn sáng, trong nhẹ thấy mặt bàn gỗ
+    bc_style.border_color = Color("#b98a55")
     bc_style.set_border_width_all(3)
     board_card.add_theme_stylebox_override("panel", bc_style)
     layout.add_child(board_card)
@@ -838,7 +1007,8 @@ func _build_ui() -> void:
         grid.add_child(cell)
         cells.append(cell)
 
-    info_label = _label("Chạm MÁY ⚙ để lấy nguyên liệu · Kéo 2 món giống nhau để ghép · Kéo món vào khách để giao", 13, Color("#a8bac7"))
+    info_label = _label("Chạm MÁY ⚙ để lấy nguyên liệu · Kéo 2 món giống nhau để ghép · Kéo món vào khách để giao", 13, Color("#fff4dc"))
+    _chu_noi(info_label)
     info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     info_label.custom_minimum_size.y = 36
@@ -878,10 +1048,16 @@ func _build_ui() -> void:
     update_button.pressed.connect(_on_update_button_pressed)
     bottom.add_child(update_button)
 
-    status_label = _label("Chơi offline · Tiến trình tự lưu trên máy", 13, Color("#91a8b7"))
+    status_label = _label("Chơi offline · Tiến trình tự lưu trên máy", 13, Color("#fff4dc"))
+    _chu_noi(status_label)
     status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     layout.add_child(status_label)
+
+## Chữ đặt thẳng lên ảnh nền: viền nâu đậm cho dễ đọc.
+func _chu_noi(l: Label) -> void:
+    l.add_theme_color_override("font_outline_color", Color("#2a1608"))
+    l.add_theme_constant_override("outline_size", 6)
 
 func _label(text_value: String, size: int, color: Color) -> Label:
     var label := Label.new()
@@ -926,6 +1102,7 @@ func _refresh() -> void:
         storage_ui.refresh()
     if town != null:
         town.refresh()
+    _update_dots()
     _note_found()
     level_bar.set_progress(kitchen_level, orders_on_level, ORDERS_PER_LEVEL)
     orders.set_max_tier(order_tier)
@@ -938,7 +1115,7 @@ func _refresh() -> void:
         isz = int(cells[0].size.x * 0.86)
     for index in CELL_COUNT:
         var cell := cells[index]
-        var checker := _panel(Color("#e6f0f4") if (index % COLUMNS + int(float(index) / COLUMNS)) % 2 == 0 else Color("#d5e5ec"), 0)
+        var checker := _panel(Color(1.0, 0.98, 0.94, 0.9) if (index % COLUMNS + int(float(index) / COLUMNS)) % 2 == 0 else Color(0.96, 0.9, 0.8, 0.9), 0)
         cell.remove_theme_stylebox_override("hover")
         cell.remove_theme_color_override("icon_normal_color")
         cell.remove_theme_color_override("icon_hover_color")
@@ -1019,6 +1196,7 @@ func _ensure_generators() -> bool:
         if not gens.relocate_items_from(c, board, board_kinds):
             waiting = true
     gens.mark_board(board)
+    _fog_sanitize()   # ô vừa thành máy thì bỏ chuông kính
     return waiting
 
 ## Máy nảy lên + toả bụi sáng khi tạo nguyên liệu.
@@ -1260,10 +1438,7 @@ func _on_serve_pressed() -> void:
 func _on_order_delivered(source: int, _reward: int) -> void:
     var kind := board_kinds[source]
     var tier := board[source]
-    var reward := Chains.order_reward(kind, tier)
-    var cb := _bonus("coin")
-    if cb > 0.0:
-        reward = int(ceil(reward * (1.0 + cb)))   # lợi ích khu đã xây: thêm % xu
+    var reward := order_value(kind, tier)   # gồm lợi ích khu đã xây: thêm % xu
     board[source] = 0
     board_kinds[source] = -1
     if town != null and town.pets != null:
@@ -1272,6 +1447,8 @@ func _on_order_delivered(source: int, _reward: int) -> void:
     _week("deliver")
     _week("coin", reward)
     served += 1
+    if guests != null:
+        guests.served(orders.last_who)
     orders_on_level += 1
     order_tier = mini(mini(3 + int(served / 4), kitchen_level + 2), 6)
     selected = -1
@@ -1369,6 +1546,11 @@ func _game_state() -> Dictionary:
         state["weekly"] = weekly.get_state()
     elif _pending_state.has("weekly"):
         state["weekly"] = _pending_state["weekly"]
+    for it in _extra_modules():
+        if it[1] != null:
+            state[it[0]] = it[1].get_state()
+        elif _pending_state.has(it[0]):
+            state[it[0]] = _pending_state[it[0]]
     if orders != null:
         state["orders"] = orders.get_state()
     if chest != null:
@@ -1481,6 +1663,9 @@ func _restore_module_state(data: Dictionary) -> void:
         town.set_state(data.get("build"))
     if weekly != null and data.has("weekly"):
         weekly.set_state(data.get("weekly"))
+    for it in _extra_modules():
+        if it[1] != null and data.has(it[0]):
+            it[1].set_state(data[it[0]])
 
 ## Lợi ích từ các khu đã xây xong (town.gd AREA_BONUS). Trước khi town tạo thì đọc từ bản lưu.
 func _bonus(kind: String) -> float:

@@ -17,6 +17,8 @@ signal settings_pressed
 signal book_pressed
 signal map_pressed
 signal weekly_pressed
+signal inside_pressed(area_index: int)   # chạm khu đã xây xong -> vào bên trong (ben_trong.gd)
+signal extra_pressed(id: String)   # khach / tiec / trangtri / album (0.9.0)
 
 const ENERGY_REWARD := 15
 ## ===== LỢI ÍCH KHI XÂY XONG KHU (22/12 chủ) =====
@@ -110,7 +112,9 @@ var _dlg_bar_lbl: Label
 var _dlg_btn: Button
 var _dlg_msg: Label
 var _root: Control
+var san_holder: Control
 var pets: Control   # thú cưng đồng hành (pets.gd)
+var _extra := {}             # id -> nút cột phải
 var weekly_button: Button   # Thử thách tuần (ẩn tới khi main.gd gọi show_weekly)
 const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 var chong_button: Button   # nút Chồng góc trên (chóng mặt khi chồng kiệt sức)
@@ -203,6 +207,35 @@ func show_weekly(dot: bool) -> void:
     weekly_button.text = "Thử thách\ntuần" + (" 🎁" if dot else "")
 
 
+## Chấm đỏ trên nút cột phải.
+func set_dot(id: String, on: bool) -> void:
+    if _extra.has(id):
+        (_extra[id] as Button).get_node("Dot").visible = on
+
+
+## Gắn sân trang trí vào cảnh; look_at_yard đưa camera tới đó.
+func attach_yard(yard: Control, gifts: Callable) -> void:
+    san_holder.add_child(yard)
+    yard.call("attach", _scene, gifts)
+
+
+func _on_plot_tapped(i: int) -> void:
+    if i < area:
+        inside_pressed.emit(i)
+    else:
+        _toast("Xây xong khu này là vào bên trong được nha!", "🔨 ")
+
+
+func attach_marks(marks: Control) -> void:
+    san_holder.add_child(marks)
+    marks.call("attach", _scene)
+
+
+func look_at_yard() -> void:
+    var c: Vector2 = preload("res://trang_tri.gd").San.TAM
+    _scene.look_at_grid(c)
+
+
 func is_open() -> bool:
     return _root != null and _root.visible
 
@@ -251,7 +284,12 @@ func _build() -> void:
     _scene.mouse_filter = Control.MOUSE_FILTER_STOP
     _scene.view_changed.connect(_place_hammer)
     _scene.locked_tapped.connect(_toast)
+    _scene.plot_tapped.connect(_on_plot_tapped)
     _root.add_child(_scene)
+    san_holder = Control.new()   # sân trang trí (trang_tri.gd) nằm giữa cảnh và thú cưng
+    san_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    san_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _root.add_child(san_holder)
     pets = preload("res://pets.gd").new()
     pets.set("scene", _scene)
     pets.set("game", _game)
@@ -336,6 +374,34 @@ func _build() -> void:
         var sig: Signal = it[2]
         b.pressed.connect(func() -> void: sig.emit())
         _root.add_child(b)
+    # cột phải: khách quen, đặt tiệc, trang trí, album
+    for it in [["khach", "👥\nKhách", -388], ["tiec", "🎉\nĐặt tiệc", -314], ["trangtri", "🎨\nTrang trí", -240], ["album", "🖼\nAlbum", -166]]:
+        var eb := _btn(it[1], Color("#fff0d6"), Color("#7a4a12"))
+        eb.add_theme_font_size_override("font_size", 14)
+        eb.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+        eb.offset_left = -92
+        eb.offset_right = -12
+        eb.offset_top = it[2]
+        eb.offset_bottom = it[2] + 66
+        eb.custom_minimum_size = Vector2(80, 66)
+        var id := String(it[0])
+        eb.pressed.connect(func() -> void: extra_pressed.emit(id))
+        var dot := Panel.new()
+        dot.name = "Dot"
+        dot.visible = false
+        dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        var ds := StyleBoxFlat.new()
+        ds.bg_color = Color("#e53935")
+        ds.set_corner_radius_all(8)
+        dot.add_theme_stylebox_override("panel", ds)
+        dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+        dot.offset_left = -18
+        dot.offset_top = 2
+        dot.offset_right = -2
+        dot.offset_bottom = 18
+        eb.add_child(dot)
+        _root.add_child(eb)
+        _extra[id] = eb
     weekly_button = _btn("", Color("#e8584f"), Color.WHITE)
     weekly_button.add_theme_font_size_override("font_size", 13)
     weekly_button.position = Vector2(10, 276)   # dưới nút Thú cưng, không đè lên nhau
@@ -566,7 +632,8 @@ func _toast(msg: String, icon: String = "🔒 ") -> void:
     var l := Label.new()
     l.name = "Toast"
     l.text = icon + msg
-    l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    # câu ngắn để 1 dòng, KHÔNG tự xuống dòng: tự xuống dòng mà không có bề ngang tối thiểu -> mỗi chữ 1 dòng (hàng dọc)
+    l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if msg.length() > 22 else TextServer.AUTOWRAP_OFF
     l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     l.custom_minimum_size.x = minf(_root.size.x - 40.0, 380.0) if msg.length() > 22 else 0.0
     l.add_theme_font_size_override("font_size", 17)
@@ -700,6 +767,7 @@ const BUILD_ANIM := 2.6
 class TownScene extends Control:
     signal view_changed
     signal locked_tapped(name: String)
+    signal plot_tapped(i: int)
     ## ===== CẤU HÌNH BẢN ĐỒ KHU NHÀ HÀNG (đơn vị = ô lưới isometric, 1 ô ~ _s điểm ảnh) =====
     ## 22/12 chủ: xây xong khu nào thì khu đó Ở LẠI trên bản đồ; khu kế tiếp xây trên lô đất riêng bên cạnh.
     ## - PLOT_POS[i] = góc lô đất của khu i (khu 1 = Quán cơm ở gốc 0,0, không dời).
@@ -739,7 +807,15 @@ class TownScene extends Control:
         if preview or size.x <= 0.0:
             return
         _layout()
-        var pp: Vector2 = PLOT_POS[clampi(i, 0, PLOT_POS.size() - 1)]
+        look_at_grid(PLOT_POS[clampi(i, 0, PLOT_POS.size() - 1)] + Vector2(PLOT_MID, PLOT_MID))
+
+    const PLOT_MID := 4.0   # tâm mỗi lô; pan = 0 thì lô 1 nằm giữa màn
+
+    func look_at_grid(g: Vector2) -> void:
+        if size.x <= 0.0:
+            return
+        _layout()
+        var pp := g - Vector2(PLOT_MID, PLOT_MID)
         pan = -Vector2((pp.x - pp.y) * _s, (pp.x + pp.y) * _s * 0.5)
         _clamp_pan()
 
@@ -767,6 +843,8 @@ class TownScene extends Control:
         if i >= 0 and not is_plot_open(i):
             _bump(i)
             locked_tapped.emit(String(MAP_CONFIG["plots"][i]["name"]))
+        elif i >= 0 and build_t < 0.0:
+            plot_tapped.emit(i)
 
     func _bump(i: int) -> void:
         _pulse[i] = 1.0
@@ -884,6 +962,8 @@ class TownScene extends Control:
         5: [[7, 4.2, 7.4, 4.6, 0, 1, false], [3, 2.0, 7.8, 3.8, 1, 99, false], [2, 7.6, 5.6, 4.2, 2, 99, false],
             [1, 4.6, 3.0, 7.0, 3, 99, false], [4, 5.2, 7.8, 3.2, 4, 99, false], [5, 1.2, 4.8, 2.8, 4, 99, false],
             [6, 3.8, 6.0, 3.6, 5, 99, false]],
+        6: [[6, 4.2, 5.4, 5.0, 0, 1, false], [1, 4.4, 5.8, 9.0, 1, 99, true], [2, 7.7, 5.6, 4.2, 2, 99, false],
+            [3, 1.4, 3.6, 3.0, 3, 99, false], [4, 3.6, 7.9, 3.8, 4, 99, false], [5, 5.6, 2.2, 4.6, 5, 99, false]],
     }
     static var _tex := {}
 

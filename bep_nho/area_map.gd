@@ -3,6 +3,7 @@ extends CanvasLayer
 ## Ảnh khu = chính hình vẽ TownScene của town.gd ở chế độ xem trước.
 
 signal view_area(index: int)
+signal enter_area(index: int)   # vào bên trong khu đã xong
 
 const Town = preload("res://town.gd")
 const TEAL := Color("#2a9aa0")
@@ -134,6 +135,13 @@ func _card(i: int) -> Control:
                 close()
                 view_area.emit(i))
             v.add_child(b)
+            var go := _button("Vào trong", Color("#3fae3a"), 18)
+            go.custom_minimum_size = Vector2(130, 44)
+            go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+            go.pressed.connect(func() -> void:
+                close()
+                enter_area.emit(i))
+            v.add_child(go)
         "doing":
             var bar := ProgressBar.new()
             bar.max_value = 100

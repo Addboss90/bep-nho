@@ -28,7 +28,7 @@ var _popup_list: VBoxContainer
 
 func _init() -> void:
     var sb := StyleBoxFlat.new()
-    sb.bg_color = Color("#2a3346")
+    sb.bg_color = Color(0.12, 0.08, 0.05, 0.66)
     sb.set_corner_radius_all(12)
     sb.content_margin_left = 10
     sb.content_margin_right = 10

@@ -59,6 +59,9 @@ def quota_state(conn, client_id, now):
     return row[0], row[1], row[2]
 
 
+MAX_KIND = 10  # so chuoi mon - 1 (merge_chains.gd CHAINS). Nang o may chu TRUOC khi phat ban game co chuoi moi.
+
+
 def quota_info(start, e_used, c_used):
     return {"energy_left": max(0, QUOTA_ENERGY - e_used), "coins_left": max(0, QUOTA_COINS - c_used),
             "reset_at": (start + QUOTA_WINDOW) if start is not None else 0,
@@ -90,7 +93,7 @@ def validate_state(state):
     for tier, kind in zip(board, kinds):
         if not isinstance(tier, int) or tier < 0 or tier > 7:
             return "invalid item tier"
-        if not isinstance(kind, int) or (kind != -1 and not 0 <= kind <= 6) or ((tier == 0) != (kind == -1)):
+        if not isinstance(kind, int) or (kind != -1 and not 0 <= kind <= MAX_KIND) or ((tier == 0) != (kind == -1)):
             return "invalid item kind"
     for key, low, high in (("energy", 0, 9999), ("coins", 0, 2_000_000_000), ("served", 0, 2_000_000_000), ("kitchen_level", 1, 999), ("orders_on_level", 0, 3), ("order_tier", 2, 6)):
         value = state.get(key)
@@ -107,7 +110,7 @@ def validate_state(state):
         if not isinstance(g, dict): return "invalid generator"
         c, ks, maximum, charges = g.get("cell"), g.get("kinds"), g.get("max"), g.get("charges")
         if not isinstance(c, int) or not 0 <= c < 49 or c in cells: return "invalid generator cell"
-        if not isinstance(ks, list) or not ks or len(ks) > 7 or any(not isinstance(k, int) or not 0 <= k <= 6 for k in ks): return "invalid generator kinds"
+        if not isinstance(ks, list) or not ks or len(ks) > 7 or any(not isinstance(k, int) or not 0 <= k <= MAX_KIND for k in ks): return "invalid generator kinds"
         if not isinstance(maximum, int) or not 1 <= maximum <= 99: return "invalid generator max"
         if not isinstance(charges, int) or not 0 <= charges <= maximum: return "invalid generator charges"
         if not isinstance(g.get("recharge"), (int, float)) or not 5 <= g["recharge"] <= 3600: return "invalid generator recharge"
@@ -119,7 +122,7 @@ def validate_state(state):
     orders = state.get("orders", [])
     if not isinstance(orders, list) or len(orders) not in (0, 3): return "invalid orders"
     for order in orders:
-        if not isinstance(order, dict) or not isinstance(order.get("kind"), int) or not 0 <= order["kind"] <= 6 or not isinstance(order.get("tier"), int) or not 1 <= order["tier"] <= 7 or not isinstance(order.get("who"), int) or not 0 <= order["who"] <= 63:
+        if not isinstance(order, dict) or not isinstance(order.get("kind"), int) or not 0 <= order["kind"] <= MAX_KIND or not isinstance(order.get("tier"), int) or not 1 <= order["tier"] <= 7 or not isinstance(order.get("who"), int) or not 0 <= order["who"] <= 63:
             return "invalid order"
     build = state.get("build", {"area": 0, "done": 0})
     if not isinstance(build, dict) or not isinstance(build.get("area"), int) or not 0 <= build["area"] <= 99 or not isinstance(build.get("done"), int) or not 0 <= build["done"] <= 5:
@@ -136,7 +139,7 @@ def validate_state(state):
         if not isinstance(items, list) or len(items) > limit:
             return "invalid " + key
         for it in items:
-            if not isinstance(it, list) or len(it) != 2 or any(not isinstance(v, int) or isinstance(v, bool) for v in it) or not 0 <= it[0] <= 6 or not 1 <= it[1] <= 7:
+            if not isinstance(it, list) or len(it) != 2 or any(not isinstance(v, int) or isinstance(v, bool) for v in it) or not 0 <= it[0] <= MAX_KIND or not 1 <= it[1] <= 7:
                 return "invalid " + key
     return None
 
