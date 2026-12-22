@@ -21,6 +21,7 @@ signal inside_pressed(area_index: int)   # chạm khu đã xây xong -> vào bê
 signal extra_pressed(id: String)   # khach / tiec / trangtri / album (0.9.0)
 
 const Khay := preload("res://khay.gd")
+const Nut3D := preload("res://nut3d.gd")
 const ENERGY_REWARD := 15
 ## ===== LỢI ÍCH KHI XÂY XONG KHU (22/12 chủ) =====
 ## Mỗi khu xây xong cho 1 lợi ích vĩnh viễn, cộng dồn. Loại: "coin" = % xu thêm mỗi đơn,
@@ -98,6 +99,9 @@ var _energy_lbl: Label
 var _coin_lbl: Label
 var _gem_lbl: Label
 var _wheel_b: Button
+var _wheel_chu: Label
+var _wheel_cham: Control
+var _weekly_cham: Control
 var _upd_b: Button
 var _tick := 0.0
 var _area_lbl: Label
@@ -207,7 +211,7 @@ func look_at_area(i: int) -> void:
 ## Hiện nút Thử thách tuần; dot = có thưởng chờ nhận.
 func show_weekly(dot: bool) -> void:
     weekly_button.visible = true
-    weekly_button.text = "Thử thách\ntuần" + (" 🎁" if dot else "")
+    _weekly_cham.visible = dot
 
 
 ## Chấm đỏ báo mục có gì mới (khay đang ẩn thì tay kéo chớp đỏ).
@@ -352,17 +356,19 @@ func _build() -> void:
 
     # vòng quay may mắn (trái, dưới thanh trên) + bánh răng cài đặt (trái, trên nút Nhiệm vụ)
     _wheel_b = _btn("", Color("#ffb347"), Color("#3b2005"))
-    _wheel_b.custom_minimum_size = Vector2(96, 78)
-    _wheel_b.add_theme_font_size_override("font_size", 14)
-    _wheel_b.position = Vector2(10, 112)
-    _wheel_b.size = Vector2(96, 78)
+    _wheel_b.custom_minimum_size = Vector2.ZERO
+    _wheel_b.position = Vector2(8, 104)
+    _wheel_b.size = Vector2(100, 114)
+    var w3 := Nut3D.lap(_wheel_b, preload("res://assets/nut/vongquay.png"), "Vòng quay", 2)
+    _wheel_chu = w3["chu"]
+    _wheel_cham = w3["cham"]
     _wheel_b.pressed.connect(func() -> void: wheel_pressed.emit())
     _root.add_child(_wheel_b)
-    var pet_b := _btn("🐾 Thú cưng", Color("#ffd0e0"), Color("#7a2a4a"))
-    pet_b.add_theme_font_size_override("font_size", 13)
-    pet_b.position = Vector2(10, 198)
-    pet_b.size = Vector2(96, 52)
-    pet_b.custom_minimum_size = Vector2(96, 52)
+    var pet_b := _btn("", Color("#ffd0e0"), Color("#7a2a4a"))
+    pet_b.custom_minimum_size = Vector2.ZERO
+    pet_b.position = Vector2(8, 222)
+    pet_b.size = Vector2(100, 94)
+    Nut3D.lap(pet_b, preload("res://assets/nut/thucung.png"), "Thú cưng")
     pet_b.pressed.connect(func() -> void: pets.open_panel())
     _root.add_child(pet_b)
     # 2 khay trượt ở mép (khay.gd): trái = sổ món, bản đồ, cài đặt; phải = khách quen, đặt tiệc, trang trí, album
@@ -383,10 +389,10 @@ func _build() -> void:
         if e is InputEventMouseButton and e.pressed:
             thu_khay())
     weekly_button = _btn("", Color("#e8584f"), Color.WHITE)
-    weekly_button.add_theme_font_size_override("font_size", 13)
-    weekly_button.position = Vector2(10, 276)   # dưới nút Thú cưng, không đè lên nhau
-    weekly_button.size = Vector2(96, 56)
-    weekly_button.custom_minimum_size = Vector2(96, 56)
+    weekly_button.custom_minimum_size = Vector2.ZERO
+    weekly_button.position = Vector2(8, 320)   # dưới nút Thú cưng, không đè lên nhau
+    weekly_button.size = Vector2(100, 94)
+    _weekly_cham = Nut3D.lap(weekly_button, preload("res://assets/nut/thuthach.png"), "Thử thách tuần")["cham"]
     weekly_button.visible = false
     weekly_button.pressed.connect(func() -> void: weekly_pressed.emit())
     _root.add_child(weekly_button)
@@ -668,7 +674,8 @@ func _update_wheel() -> void:
     if _wheel_b == null or _game == null:
         return
     var left := maxi(0, int(_game.get("spin_next")) - int(Time.get_unix_time_from_system()))
-    _wheel_b.text = "VÒNG QUAY\n" + ("Miễn phí!" if left <= 0 else SpinWheel.fmt(left))
+    _wheel_chu.text = "Vòng quay\n" + ("Miễn phí!" if left <= 0 else SpinWheel.fmt(left))
+    _wheel_cham.visible = left <= 0
 
 
 func _place_hammer() -> void:
@@ -944,6 +951,8 @@ class TownScene extends Control:
             [6, 3.8, 6.0, 3.6, 5, 99, false]],
         6: [[6, 4.2, 5.4, 5.0, 0, 1, false], [1, 4.4, 5.8, 9.0, 1, 99, true], [2, 7.7, 5.6, 4.2, 2, 99, false],
             [3, 1.4, 3.6, 3.0, 3, 99, false], [4, 3.6, 7.9, 3.8, 4, 99, false], [5, 5.6, 2.2, 4.6, 5, 99, false]],
+        7: [[6, 4.2, 5.0, 5.0, 0, 1, false], [1, 4.4, 5.6, 9.0, 2, 99, true], [2, 4.9, 2.9, 7.4, 3, 99, false],
+            [3, 1.3, 6.2, 4.0, 4, 99, false], [4, 7.0, 7.2, 4.4, 5, 99, false]],
     }
     static var _tex := {}
 

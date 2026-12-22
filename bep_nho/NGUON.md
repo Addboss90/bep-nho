@@ -21,3 +21,5 @@ Mã gameplay, biểu tượng và giao diện trong prototype do dự án tự d
 - assets/than/*.png (22/12/2026): toàn thân 19 khách + 2 đầu bếp + 2 người làm vườn, acc2 vẽ bằng FLUX.2-klein-4B tại máy, mẫu là tranh 24 nhân vật và ảnh dáng người chủ gửi (ve_tranh/goc/nhan_vat_24_20261222.png, than_nguoi_mau_20261222.png).
 - assets/canh/*.jpg (22/12/2026): 9 tranh khu cho hoạt ảnh chuyển khu, acc2 vẽ bằng FLUX.2-klein-4B tại máy, mẫu là tranh khu có sẵn trong assets/town.
 - assets/nut/*.png (22/12/2026): 7 biểu tượng 3D màn nhà hàng, acc2 vẽ bằng FLUX.2-klein-4B tại máy.
+- assets/nut/{vongquay,thucung,thuthach,banmon,nhahang,capnhat,kho}.png, assets/chains/*.png (77), assets/machines/0..10.png, assets/do/*.png (23/12/2026): tự dựng bằng Blender (acc1, acc1tabA, acc2), mã nguồn ở blender_mon/ và ve_tranh/may_3d. Không dùng model của người khác.
+- assets/town/*.png (48, đủ 8 khu) và assets/nen_bep.jpg (23/12/2026): acc1tabA / acc1 tự dựng bằng Blender, mã ở ve_tranh/khu_3d và blender_mon/acc1/nen.py.

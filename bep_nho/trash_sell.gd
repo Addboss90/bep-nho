@@ -12,25 +12,40 @@ extends PanelContainer
 signal item_sold(source_cell: int, coins: int)
 
 const Chains = preload("res://merge_chains.gd")
+const Nut3D := preload("res://nut3d.gd")
 const CONFIRM_FROM_TIER := 5
 const CONFIRM_SECONDS := 4.0
 
 var _game: Node = null
 var _label: Label
+var _hinh: TextureRect
 var _armed_cell := -1
 var _armed_until := 0.0
 var _hovering := false
 
 func _init() -> void:
-    custom_minimum_size = Vector2(96, 48)
+    custom_minimum_size = Vector2(96, Nut3D.CAO)
     mouse_filter = Control.MOUSE_FILTER_STOP
+    var cot := VBoxContainer.new()
+    cot.alignment = BoxContainer.ALIGNMENT_CENTER
+    cot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    cot.add_theme_constant_override("separation", -2)
+    add_child(cot)
+    _hinh = TextureRect.new()
+    _hinh.texture = preload("res://assets/nut/banmon.png")
+    _hinh.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    _hinh.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    _hinh.custom_minimum_size = Vector2(46, 46)
+    _hinh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    cot.add_child(_hinh)
     _label = Label.new()
     _label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     _label.add_theme_font_size_override("font_size", 13)
     _label.mouse_filter = Control.MOUSE_FILTER_IGNORE
     _label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    add_child(_label)
+    _label.add_theme_constant_override("line_spacing", -2)
+    cot.add_child(_label)
     set_drag_forwarding(Callable(), Callable(self, "_can_drop"), Callable(self, "_drop"))
     _idle()
 
@@ -100,18 +115,10 @@ func _process(_delta: float) -> void:
         _idle()
 
 func _idle() -> void:
-    _show("🗑 Bán món", Color("#3a4656"), Color("#dfe7ee"))
+    _show("Bán món", Color("#4b5a6e"), Color.WHITE)
 
 func _show(text: String, bg: Color, fg: Color) -> void:
     _label.text = text
+    _hinh.visible = not "\n" in text   # câu hỏi lại 2-3 dòng thì nhường chỗ cho chữ
     _label.add_theme_color_override("font_color", fg)
-    var sb := StyleBoxFlat.new()
-    sb.bg_color = bg
-    sb.set_corner_radius_all(12)
-    sb.content_margin_left = 6
-    sb.content_margin_right = 6
-    sb.content_margin_top = 4
-    sb.content_margin_bottom = 4
-    sb.border_color = bg.lightened(0.35)
-    sb.set_border_width_all(2)
-    add_theme_stylebox_override("panel", sb)
+    add_theme_stylebox_override("panel", Nut3D.khung(bg))

@@ -187,7 +187,7 @@ func decorate(button: Button, cell: int) -> void:
     var g: Dictionary = _gens[gi]
     var kinds: Array = g["kinds"]
     var k := int(kinds[0])
-    # ảnh máy vẽ (assets/machines/<chuỗi>.png: 0 rau, 1 bột/bánh mì, 2 trứng, 4 sữa); chưa có ảnh thì dùng icon món
+    # ảnh máy 3D dựng Blender (assets/machines/<số chuỗi>.png, đủ 0..10); chuỗi mới chưa có ảnh thì dùng icon món
     var mpath := "res://assets/machines/%d.png" % k
     var has_art := ResourceLoader.exists(mpath)
     button.icon = load(mpath) if has_art else Chains.icon(k, 1)

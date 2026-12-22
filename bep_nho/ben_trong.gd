@@ -16,6 +16,10 @@ const Chains := preload("res://merge_chains.gd")
 const Orders := preload("res://order_panel.gd")
 const Vai := preload("res://vai.gd")
 const PICK_SEC := 600
+## Hình 3D (dựng Blender) thay cho ký tự trong KHU; "d:" = assets/do/, "c:" = hình món assets/chains/.
+const HINH := {"⚡": "d:nangluong", "🐛": "d:sau", "🥬": "d:bapcai", "🌿": "d:raula", "🐟": "d:ca", "🐠": "d:cavang", "🎣": "d:cancau",
+    "💰": "d:tuixu", "🍎": "d:tao", "💵": "d:tien", "🐦": "d:chimse", "🌱": "d:ma", "✏️": "d:butchi", "🐚": "d:so", "🛶": "d:thung",
+    "🦀": "d:cua", "🍂": "d:larung", "🏮": "d:denlong", "🎁": "d:qua", "🥕": "c:rau_3", "🍲": "c:rau_7", "🍜": "c:dacbiet_4", "🌾": "c:comtam_1"}
 const JOB_SEC := 1800
 
 ## Toạ độ là phần của màn (0..1). do = [ảnh, x giữa, y đáy, rộng]; nhat = [hình, chữ, ít nhất, nhiều nhất, năng lượng, xu, kiểu động, vùng rơi]
@@ -65,7 +69,7 @@ const KHU := [
         "ai": [[4, []]],
         "di": Rect2(0.08, 0.65, 0.84, 0.1), "noi": ["🏖", "😎", "🍉", "🎶"]},
     {"ta": "Sân đình râm mát, tiếng trống hội vọng xa. Quét lá giúp ông từ nhé.", "tren": "#ffe0b8", "duoi": "#d8a878", "chan": 0.2,
-        "do": [["khu7", 0.5, 0.5, 1.0]],
+        "do": [["k8_3", 0.17, 0.44, 0.42], ["k8_2", 0.63, 0.455, 0.74]],
         "nhat": ["🍂", "Quét lá rụng", 3, 4, 1, 0, "yen", Rect2(0.1, 0.54, 0.8, 0.2)],
         "viec": ["🏮 Thắp đèn lồng", "Đèn đang sáng, chờ hội", "🎁 Nhận quà hội làng", 5, 10, ["", "🏮", "🎁"], 5, Rect2(0.12, 0.47, 0.76, 0.03)],
         "ai": [[4, [6, 8, 10, 11, 19, 24]]],
@@ -86,7 +90,7 @@ var _pick_lbl: Label
 var _job_lbl: Label
 var _job_b: Button
 var _quiz: PanelContainer
-var _crops: Array[Label] = []
+var _crops: Array[TextureRect] = []
 var _picks: Array[Button] = []
 var _t := 0.0
 var _acc := 0.0
@@ -285,14 +289,16 @@ func _build() -> void:
     var zone: Rect2 = v[7]
     var cols := int(v[6]) if zone.size.y < 0.1 else (4 if int(v[6]) == 12 else 5)
     for n in int(v[6]):
-        var l := Label.new()
-        l.add_theme_font_size_override("font_size", 34)
+        var l := TextureRect.new()
+        l.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        l.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        l.size = Vector2(58, 58)
         l.mouse_filter = Control.MOUSE_FILTER_IGNORE
         l.z_index = 5
         _stage.add_child(l)
         var rows := ceili(float(v[6]) / cols)
-        l.position = Vector2((zone.position.x + zone.size.x * (n % cols + 0.5) / cols) * sz.x - 22.0,
-                (zone.position.y + zone.size.y * (int(n / float(cols)) + 0.5) / rows) * sz.y - 24.0)
+        l.position = Vector2((zone.position.x + zone.size.x * (n % cols + 0.5) / cols) * sz.x - 29.0,
+                (zone.position.y + zone.size.y * (int(n / float(cols)) + 0.5) / rows) * sz.y - 31.0)
         _crops.append(l)
     _add_people(sz)
     _add_ui(k)
@@ -410,8 +416,12 @@ func _place_picks() -> void:
         var b := Button.new()
         b.flat = true
         b.focus_mode = Control.FOCUS_NONE
-        b.text = String(n[0])
-        b.add_theme_font_size_override("font_size", 36)
+        b.icon = hinh(String(n[0]))
+        b.expand_icon = true
+        b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+            b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+        b.add_theme_color_override("icon_disabled_color", Color.WHITE)
         b.custom_minimum_size = Vector2(68, 68)
         b.size = Vector2(68, 68)
         b.pivot_offset = Vector2(34, 34)
@@ -601,9 +611,17 @@ func _update() -> void:
         _job_b.text = "⏳ " + _clock_text(maxi(0, int(s[2]) - now))
     _job_b.disabled = not ready and not idle
     _job_b.modulate = Color.WHITE if not _job_b.disabled else Color(0.75, 0.75, 0.75)
-    var hinh := String(v[5][2 if ready else (0 if idle else 1)])
+    var ve := hinh(String(v[5][2 if ready else (0 if idle else 1)]))
     for c in _crops:
-        c.text = hinh
+        c.texture = ve
+
+
+## Hình 3D của một ký tự trong KHU; không có thì null.
+static func hinh(kt: String) -> Texture2D:
+    if not HINH.has(kt):
+        return null
+    var p: String = HINH[kt]
+    return load("res://assets/%s/%s.png" % ["do" if p[0] == "d" else "chains", p.substr(2)]) as Texture2D
 
 
 # ------------------------------------------------------------------ hình
@@ -633,7 +651,7 @@ class Nen extends Control:
                 draw_line(f.position + Vector2(f.size.x * 0.5, 0), f.position + Vector2(f.size.x * 0.5, f.size.y), Color("#8a5a2b"), 4)
             draw_rect(Rect2(w * 0.28, h * 0.2, w * 0.44, 7), Color("#8a5a2b"))   # kệ chén bát
             for i in 6:
-                draw_circle(Vector2(w * (0.32 + i * 0.072), h * 0.2 - 12), 11, [Color("#e8583e"), Color("#4aa3c9"), Color("#f4d35e")][i % 3])
+                draw_texture_rect(Chains.icon([0, 6, 2, 3, 5, 4][i], [6, 4, 5, 4, 6, 6][i]), Rect2(w * (0.3 + i * 0.072) - 5.0, h * 0.2 - 37.0, 42, 42), false)
             return
         for c in [Vector2(0.2, 0.17), Vector2(0.62, 0.2), Vector2(0.9, 0.165)]:   # mây
             for o in [Vector2(-22, 4), Vector2.ZERO, Vector2(24, 5)]:
@@ -656,7 +674,7 @@ class Nen extends Control:
             draw_line(Vector2(w * 0.08, h * 0.468), Vector2(w * 0.92, h * 0.468), Color("#7a5230"), 3)
         elif khu == 1:   # luống đất
             for r in 3:
-                draw_style_box(_luong(), Rect2(w * 0.08, h * (0.53 + r * 0.066), w * 0.84, h * 0.052))
+                draw_texture_rect(preload("res://assets/do/luong.png"), Rect2(w * 0.06, h * (0.525 + r * 0.066), w * 0.88, h * 0.062), false)
         elif khu == 4:   # ruộng nước
             var sb := _luong()
             sb.bg_color = Color("#8fc7d6")
@@ -677,10 +695,7 @@ class Quay extends Control:
     func _draw() -> void:
         var w := size.x
         var h := size.y
-        draw_rect(Rect2(w * 0.12, h * 0.335, w * 0.76, h * 0.02), Color("#e0b67c"))   # quầy
-        draw_rect(Rect2(w * 0.12, h * 0.355, w * 0.76, h * 0.055), Color("#b9793f"))
-        for i in 9:
-            draw_line(Vector2(w * (0.12 + i * 0.095), h * 0.355), Vector2(w * (0.12 + i * 0.095), h * 0.41), Color("#8a5a2b"), 2)
+        draw_texture_rect(preload("res://assets/do/quay.png"), Rect2(w * 0.1, h * 0.41 - w * 0.8 * 0.25, w * 0.8, w * 0.8 * 0.25), false)
 
 
 ## Người (ảnh toàn thân, chân bước) hoặc thú cưng đi lại trong 1 vùng, thỉnh thoảng dừng và hiện hình cảm xúc.

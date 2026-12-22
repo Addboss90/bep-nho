@@ -14,7 +14,9 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 43
+const LOI_DONG_BO := "Chưa đồng bộ được với máy chủ; tiến trình vẫn lưu trên máy."
+const Nut3D := preload("res://nut3d.gd")   # nút có hình 3D
+const CURRENT_VERSION_CODE := 44
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt", "Cơm tấm", "Bún & hải sản", "Chè & trà sữa", "Bánh quê"]
@@ -96,7 +98,7 @@ var canh: CanvasLayer        # hoạt ảnh chuyển khu
 var party_button: Button
 var found: Array = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # cấp món cao nhất từng có của mỗi chuỗi (sổ món)
 const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
-const VERSION_NAME := "0.9.1"
+const VERSION_NAME := "0.9.2"
 var gems := 0
 var spin_next := 0
 var found_seen := -1   # số món trong sổ lúc xem lần cuối (chấm đỏ nút Sổ món)
@@ -783,8 +785,10 @@ func _on_remote_state_saved(ok: bool, revision: int) -> void:
     if ok and revision == _save_revision:
         local_state_dirty = false
         _write_local_save()
+    if ok and status_label.text == LOI_DONG_BO:   # rớt mạng một lúc rồi có lại: bỏ dòng báo lỗi cũ
+        status_label.text = "Đã lưu lên máy chủ."
     elif not ok:
-        status_label.text = "Chưa đồng bộ được với máy chủ; tiến trình vẫn lưu trên máy."
+        status_label.text = LOI_DONG_BO
 
 func _on_remote_state_conflict(remote_state: Dictionary, server_revision: int) -> void:
     if not _apply_game_state(remote_state):
@@ -1073,22 +1077,19 @@ func _build_ui() -> void:
     bottom.add_child(serve_button)
     storage_button = _button("KHO 0/12", Color("#ff9f43"), Color("#3b2005"))
     storage_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    storage_button.add_theme_font_size_override("font_size", 15)
-    storage_button.icon = load("res://assets/kho.png") if ResourceLoader.exists("res://assets/kho.png") else load("res://assets/kho.svg")   # hình nhà kho (ảnh vẽ)
-    storage_button.expand_icon = true
-    storage_button.add_theme_constant_override("icon_max_width", 58)
+    Nut3D.lap_khung(storage_button, preload("res://assets/nut/kho.png"), Color("#ff9f43"), Color.WHITE)
     storage_button.pressed.connect(func() -> void: storage_ui.open())
     storage_button.set_drag_forwarding(Callable(), Callable(self, "_storage_can_drop"), Callable(self, "_storage_drop"))
     bottom.add_child(storage_button)
     bottom.move_child(storage_button, 0)
-    var hammer := _button("🔨 NHÀ HÀNG", Color("#2fb3c0"), Color.WHITE)
+    var hammer := _button("NHÀ HÀNG", Color("#2fb3c0"), Color.WHITE)
     hammer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    hammer.add_theme_font_size_override("font_size", 15)
+    Nut3D.lap_khung(hammer, preload("res://assets/nut/nhahang.png"), Color("#2fb3c0"), Color.WHITE)
     hammer.pressed.connect(_on_home_pressed)
     bottom.add_child(hammer)
     update_button = _button("CẬP NHẬT", Color("#426d80"), Color("#fff4dc"))
     update_button.custom_minimum_size.x = 92
-    update_button.add_theme_font_size_override("font_size", 13)
+    Nut3D.lap_khung(update_button, preload("res://assets/nut/capnhat.png"), Color("#4a86c8"), Color.WHITE)
     update_button.pressed.connect(_on_update_button_pressed)
     bottom.add_child(update_button)
 
