@@ -20,6 +20,7 @@ signal weekly_pressed
 signal inside_pressed(area_index: int)   # chạm khu đã xây xong -> vào bên trong (ben_trong.gd)
 signal extra_pressed(id: String)   # khach / tiec / trangtri / album (0.9.0)
 
+const Khay := preload("res://khay.gd")
 const ENERGY_REWARD := 15
 ## ===== LỢI ÍCH KHI XÂY XONG KHU (22/12 chủ) =====
 ## Mỗi khu xây xong cho 1 lợi ích vĩnh viễn, cộng dồn. Loại: "coin" = % xu thêm mỗi đơn,
@@ -114,7 +115,8 @@ var _dlg_msg: Label
 var _root: Control
 var san_holder: Control
 var pets: Control   # thú cưng đồng hành (pets.gd)
-var _extra := {}             # id -> nút cột phải
+var _khay_trai: Khay         # sổ món, bản đồ, cài đặt
+var _khay_phai: Khay         # khách quen, đặt tiệc, trang trí, album
 var weekly_button: Button   # Thử thách tuần (ẩn tới khi main.gd gọi show_weekly)
 const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 var chong_button: Button   # nút Chồng góc trên (chóng mặt khi chồng kiệt sức)
@@ -194,6 +196,7 @@ func open() -> void:
 
 func close() -> void:
     _root.visible = false
+    thu_khay()
 
 
 ## Bản đồ -> Xem: đưa camera tới khu đã xây.
@@ -207,10 +210,22 @@ func show_weekly(dot: bool) -> void:
     weekly_button.text = "Thử thách\ntuần" + (" 🎁" if dot else "")
 
 
-## Chấm đỏ trên nút cột phải.
+## Chấm đỏ báo mục có gì mới (khay đang ẩn thì tay kéo chớp đỏ).
 func set_dot(id: String, on: bool) -> void:
-    if _extra.has(id):
-        (_extra[id] as Button).get_node("Dot").visible = on
+    for k in [_khay_trai, _khay_phai]:
+        k.dat_cham(id, on)
+
+
+## Thu 2 khay lại. true = vừa có khay đang mở.
+func thu_khay() -> bool:
+    var co: bool = _khay_trai.mo or _khay_phai.mo
+    _khay_trai.dat(false)
+    _khay_phai.dat(false)
+    return co
+
+
+func bao(chu: String, hinh := "") -> void:
+    _toast(chu, hinh)
 
 
 ## Gắn sân trang trí vào cảnh; look_at_yard đưa camera tới đó.
@@ -350,58 +365,23 @@ func _build() -> void:
     pet_b.custom_minimum_size = Vector2(96, 52)
     pet_b.pressed.connect(func() -> void: pets.open_panel())
     _root.add_child(pet_b)
-    var gear := _btn("⚙", Color("#2fb3c0"), Color.WHITE)
-    gear.add_theme_font_size_override("font_size", 30)
-    gear.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-    gear.offset_left = 12
-    gear.offset_right = 76
-    gear.offset_top = -166
-    gear.offset_bottom = -102
-    gear.custom_minimum_size = Vector2(64, 64)
-    gear.pressed.connect(func() -> void: settings_pressed.emit())
-    _root.add_child(gear)
-
-    # sổ món + bản đồ (xếp trên bánh răng, như game gốc) + thử thách tuần (dưới Thú cưng)
-    for it in [["📖", -314, book_pressed], ["🗺", -240, map_pressed]]:
-        var b := _btn(it[0], Color("#2fb3c0"), Color.WHITE)
-        b.add_theme_font_size_override("font_size", 28)
-        b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-        b.offset_left = 12
-        b.offset_right = 76
-        b.offset_top = it[1]
-        b.offset_bottom = it[1] + 64
-        b.custom_minimum_size = Vector2(64, 64)
-        var sig: Signal = it[2]
-        b.pressed.connect(func() -> void: sig.emit())
-        _root.add_child(b)
-    # cột phải: khách quen, đặt tiệc, trang trí, album
-    for it in [["khach", "👥\nKhách", -388], ["tiec", "🎉\nĐặt tiệc", -314], ["trangtri", "🎨\nTrang trí", -240], ["album", "🖼\nAlbum", -166]]:
-        var eb := _btn(it[1], Color("#fff0d6"), Color("#7a4a12"))
-        eb.add_theme_font_size_override("font_size", 14)
-        eb.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-        eb.offset_left = -92
-        eb.offset_right = -12
-        eb.offset_top = it[2]
-        eb.offset_bottom = it[2] + 66
-        eb.custom_minimum_size = Vector2(80, 66)
-        var id := String(it[0])
-        eb.pressed.connect(func() -> void: extra_pressed.emit(id))
-        var dot := Panel.new()
-        dot.name = "Dot"
-        dot.visible = false
-        dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var ds := StyleBoxFlat.new()
-        ds.bg_color = Color("#e53935")
-        ds.set_corner_radius_all(8)
-        dot.add_theme_stylebox_override("panel", ds)
-        dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-        dot.offset_left = -18
-        dot.offset_top = 2
-        dot.offset_right = -2
-        dot.offset_bottom = 18
-        eb.add_child(dot)
-        _root.add_child(eb)
-        _extra[id] = eb
+    # 2 khay trượt ở mép (khay.gd): trái = sổ món, bản đồ, cài đặt; phải = khách quen, đặt tiệc, trang trí, album
+    _khay_trai = Khay.new()
+    _root.add_child(_khay_trai)
+    _khay_trai.setup(true, [
+        ["so", preload("res://assets/nut/so.png"), "Sổ món", func() -> void: book_pressed.emit()],
+        ["bando", preload("res://assets/nut/bando.png"), "Bản đồ", func() -> void: map_pressed.emit()],
+        ["caidat", preload("res://assets/nut/caidat.png"), "Cài đặt", func() -> void: settings_pressed.emit()]])
+    _khay_phai = Khay.new()
+    _root.add_child(_khay_phai)
+    _khay_phai.setup(false, [
+        ["khach", preload("res://assets/nut/khach.png"), "Khách", func() -> void: extra_pressed.emit("khach")],
+        ["tiec", preload("res://assets/nut/tiec.png"), "Đặt tiệc", func() -> void: extra_pressed.emit("tiec")],
+        ["trangtri", preload("res://assets/nut/trangtri.png"), "Trang trí", func() -> void: extra_pressed.emit("trangtri")],
+        ["album", preload("res://assets/nut/album.png"), "Album", func() -> void: extra_pressed.emit("album")]])
+    _scene.gui_input.connect(func(e: InputEvent) -> void:   # chạm ra ngoài thì khay thu vào
+        if e is InputEventMouseButton and e.pressed:
+            thu_khay())
     weekly_button = _btn("", Color("#e8584f"), Color.WHITE)
     weekly_button.add_theme_font_size_override("font_size", 13)
     weekly_button.position = Vector2(10, 276)   # dưới nút Thú cưng, không đè lên nhau

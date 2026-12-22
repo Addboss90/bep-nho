@@ -19,3 +19,5 @@ Mã gameplay, biểu tượng và giao diện trong prototype do dự án tự d
 - assets/town/k7_1..6.png (22/12/2026): tranh khu Bãi biển chủ nhờ vẽ bằng AI, cắt từ ve_tranh/goc/khu7_baibien_20261222.png.
 - assets/nen_bep.jpg: vẽ lại kiểu ảnh chụp từ ảnh "BẾP NHỎ" chủ gửi, bằng FLUX.2-klein-4B (Apache 2.0) chạy trên máy nhà D:\AI_ve_tranh (Claude acc3, 22/12/2026).
 - assets/than/*.png (22/12/2026): toàn thân 19 khách + 2 đầu bếp + 2 người làm vườn, acc2 vẽ bằng FLUX.2-klein-4B tại máy, mẫu là tranh 24 nhân vật và ảnh dáng người chủ gửi (ve_tranh/goc/nhan_vat_24_20261222.png, than_nguoi_mau_20261222.png).
+- assets/canh/*.jpg (22/12/2026): 9 tranh khu cho hoạt ảnh chuyển khu, acc2 vẽ bằng FLUX.2-klein-4B tại máy, mẫu là tranh khu có sẵn trong assets/town.
+- assets/nut/*.png (22/12/2026): 7 biểu tượng 3D màn nhà hàng, acc2 vẽ bằng FLUX.2-klein-4B tại máy.

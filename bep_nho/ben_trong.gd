@@ -8,6 +8,7 @@ extends CanvasLayer
 
 signal rewarded(energy: int, coins: int)
 signal changed()
+signal leave_pressed()   # nút Ra ngoài (main.gd chạy hoạt ảnh rồi mới close)
 
 const B := preload("res://bang.gd")
 const Town := preload("res://town.gd")
@@ -386,7 +387,7 @@ func _add_ui(k: Dictionary) -> void:
     bv.add_child(row)
     var out := B.button("◀ Ra ngoài", 17, Color("#f5a524"), Color("#3b2005"))
     out.custom_minimum_size = Vector2(130, 54)
-    out.pressed.connect(close)
+    out.pressed.connect(func() -> void: leave_pressed.emit())
     row.add_child(out)
     _job_b = B.button("", 17, B.GREEN, Color.WHITE)
     _job_b.custom_minimum_size = Vector2(0, 54)

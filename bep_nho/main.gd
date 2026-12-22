@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 42
+const CURRENT_VERSION_CODE := 43
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt", "Cơm tấm", "Bún & hải sản", "Chè & trà sữa", "Bánh quê"]
@@ -92,12 +92,15 @@ var party: CanvasLayer       # đơn đặt tiệc mỗi ngày
 var decor: CanvasLayer       # trang trí sân quán
 var album: CanvasLayer       # album gia đình
 var inside: CanvasLayer      # bên trong công trình đã xây xong
+var canh: CanvasLayer        # hoạt ảnh chuyển khu
 var party_button: Button
 var found: Array = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # cấp món cao nhất từng có của mỗi chuỗi (sổ món)
 const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
-const VERSION_NAME := "0.9.0"
+const VERSION_NAME := "0.9.1"
 var gems := 0
 var spin_next := 0
+var found_seen := -1   # số món trong sổ lúc xem lần cuối (chấm đỏ nút Sổ món)
+var _back_ms := -10000
 var info_label: Label
 var _glass_confirm := -1
 const GLASS_GEM_COST := 5
@@ -160,6 +163,8 @@ func _ready() -> void:
     town = preload("res://town.gd").new()
     add_child(town)
     town.setup(self)
+    canh = preload("res://chuyen_canh.gd").new()
+    add_child(canh)
     if _pending_state.has("build"):
         town.set_state(_pending_state.get("build"))
     town.cook_pressed.connect(_on_town_cook)
@@ -182,7 +187,11 @@ func _ready() -> void:
     add_child(area_map)
     area_map.setup(town)
     area_map.view_area.connect(town.look_at_area)
-    town.book_pressed.connect(book.open)
+    town.book_pressed.connect(func() -> void:
+        book.open()
+        found_seen = -1
+        _update_dots()
+        _save_game())
     town.map_pressed.connect(area_map.open)
     if ResourceLoader.exists("res://weekly_quest.gd"):
         weekly = load("res://weekly_quest.gd").new()
@@ -228,8 +237,9 @@ func _setup_090() -> void:
     add_child(inside)
     inside.setup(town)
     town.attach_marks(inside.bong)
-    town.inside_pressed.connect(inside.open)
-    area_map.enter_area.connect(inside.open)
+    town.inside_pressed.connect(_go_inside)
+    area_map.enter_area.connect(_go_inside)
+    inside.leave_pressed.connect(_leave_inside)
     inside.changed.connect(_save_game)
     inside.rewarded.connect(_on_inside_reward)
     for it in _extra_modules():
@@ -237,6 +247,9 @@ func _setup_090() -> void:
             it[1].set_state(_pending_state[it[0]])
     party.roll()
     guests.unlocked.connect(_on_story)
+    guests.read_changed.connect(func() -> void:
+        _update_dots()
+        _save_game())
     party.delivered.connect(_on_party_item)
     party.finished.connect(_on_party_done)
     decor.changed.connect(func() -> void:
@@ -272,6 +285,13 @@ func _update_dots() -> void:
     if party == null or album == null:
         return
     var ready: bool = party.has_ready()
+    var mon := 0
+    for t in found:
+        mon += int(t)
+    if found_seen < 0:   # ván mới / bản lưu cũ / vừa xem sổ: chỉ báo món tìm ra từ giờ trở đi
+        found_seen = mon
+    town.set_dot("so", mon > found_seen)
+    town.set_dot("khach", guests.has_new())
     town.set_dot("tiec", ready)
     town.set_dot("album", album.has_new())
     party_button.visible = party.unlocked()
@@ -391,11 +411,23 @@ func spin_result(kind: String, amount: int, paid: bool) -> void:
     _save_game()
 
 func _on_town_cook() -> void:
-    town.close()
-    tut.notify("cook")
+    var kinds: Array = Chains.unlocked_kinds(kitchen_level)
+    var kind := int(kinds[rng.randi() % kinds.size()])
+    var tier := rng.randi_range(1, 3)
+    canh.ve_bep(Chains.icon(kind, tier), Chains.icon(kind, tier + 1), func() -> void:
+        town.close()
+        tut.notify("cook"))
 
 func _on_home_pressed() -> void:
-    town.open()
+    canh.vao(canh.LANG, "Làng Bếp Nhỏ", town.open)
+
+## Vào / ra công trình có hoạt ảnh (chuyen_canh.gd). Khu chưa xong thì không chạy.
+func _go_inside(i: int) -> void:
+    if inside.finished(i):
+        canh.vao(i, String(town.AREAS[i]["name"]), inside.open.bind(i))
+
+func _leave_inside() -> void:
+    canh.ra(inside.khu, inside.close)
 
 # ------------------------------------------------------------------ thùng / ô kính (fog)
 
@@ -613,15 +645,27 @@ func _on_town_task(energy_reward: int, area_finished: bool) -> void:
     _save_game()
 
 func _notification(what: int) -> void:
+    if what == NOTIFICATION_WM_GO_BACK_REQUEST and canh != null and canh.dang_chay():
+        return   # đang chuyển khu: bỏ qua nút Back
     if what == NOTIFICATION_WM_GO_BACK_REQUEST:
         for o in [dish_info, weekly, book, area_map, guests, party, decor, album, inside]:   # Back đóng bảng đang mở trước, không thoát game
             if o != null and o.is_open():
-                o.close()
+                if o == inside:
+                    _leave_inside()
+                else:
+                    o.close()
                 return
     if what == NOTIFICATION_WM_GO_BACK_REQUEST and town != null and not town.is_open():
         _save_game()
-        town.open()   # nút Back trên bàn ghép: về NHÀ HÀNG thay vì thoát game
+        _on_home_pressed()   # nút Back trên bàn ghép: về NHÀ HÀNG thay vì thoát game
         return
+    if what == NOTIFICATION_WM_GO_BACK_REQUEST and town != null:   # vuốt mép kéo khay dễ trúng cử chỉ Back: Back 2 lần mới thoát
+        if town.thu_khay():
+            return
+        if Time.get_ticks_msec() - _back_ms > 2500:
+            _back_ms = Time.get_ticks_msec()
+            town.bao("Bấm Back lần nữa để thoát game")
+            return
     if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
         _save_game()
         if what != NOTIFICATION_APPLICATION_PAUSED:
@@ -1102,8 +1146,8 @@ func _refresh() -> void:
         storage_ui.refresh()
     if town != null:
         town.refresh()
-    _update_dots()
     _note_found()
+    _update_dots()
     level_bar.set_progress(kitchen_level, orders_on_level, ORDERS_PER_LEVEL)
     orders.set_max_tier(order_tier)
     orders.set_kinds(Chains.unlocked_kinds(kitchen_level), Callable(Chains, "name_of"))
@@ -1542,6 +1586,7 @@ func _game_state() -> Dictionary:
     state["bottom_filled"] = bottom_filled
     state["storage"] = storage
     state["found"] = found
+    state["found_seen"] = found_seen
     if weekly != null:
         state["weekly"] = weekly.get_state()
     elif _pending_state.has("weekly"):
@@ -1642,6 +1687,7 @@ func _apply_game_state(data: Dictionary) -> bool:
     var saved_found: Variant = data.get("found", null)
     for k in found.size():
         found[k] = clampi(int(saved_found[k]), 0, 7) if saved_found is Array and k < (saved_found as Array).size() else 0
+    found_seen = clampi(int(data.get("found_seen", -1)), -1, 999) if data.get("found_seen", -1) is float or data.get("found_seen", -1) is int else -1
     bottom_filled = bool(data.get("bottom_filled", false))
     var saved_fog: Variant = data.get("fog", null)
     if saved_fog is Array and (saved_fog as Array).size() == CELL_COUNT:

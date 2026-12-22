@@ -1,8 +1,9 @@
 extends "res://bang.gd"
 ## Khách quen (acc2 22/12/2026): giao đủ đơn cho 1 khách -> mở từng mẩu chuyện (chuyen_khach.gd), mẩu cuối kèm quà lưu niệm
-## trưng ở kệ trong sân quán (trang_tri.gd vẽ). Lưu: {"n": {"<who>": số đơn}}.
+## trưng ở kệ trong sân quán (trang_tri.gd vẽ). Lưu: {"n": {"<who>": số đơn}, "d": {"<who>": đã đọc tới mẩu mấy}}.
 
 signal unlocked(who: int, stage: int)   # vừa mở mẩu chuyện stage (1..3)
+signal read_changed()                   # vừa đọc chuyện mới -> tắt chấm báo
 
 const Chuyen := preload("res://chuyen_khach.gd")
 const Orders := preload("res://order_panel.gd")
@@ -10,6 +11,7 @@ const NEED := [1, 3, 6]          # số đơn để mở mẩu 1, 2, 3
 const GEMS := [1, 1, 3]
 
 var count := {}   # who -> số đơn đã giao
+var read := {}    # who -> đã đọc tới mẩu mấy
 var _show := -1   # đang xem khách nào (-1 = danh sách)
 
 
@@ -56,6 +58,14 @@ func stage(who: int) -> int:
     return s
 
 
+func is_new(who: int) -> bool:
+    return stage(who) > int(read.get(who, 0))
+
+
+func has_new() -> bool:
+    return Chuyen.CHUYEN.keys().any(is_new)
+
+
 func total_stories() -> int:
     var t := 0
     for who in Chuyen.CHUYEN:
@@ -80,7 +90,10 @@ func get_state() -> Dictionary:
     var n := {}
     for who in count:
         n[str(who)] = int(count[who])
-    return {"n": n}
+    var d := {}
+    for who in read:
+        d[str(who)] = int(read[who])
+    return {"n": n, "d": d}
 
 
 func set_state(v: Variant) -> void:
@@ -91,6 +104,12 @@ func set_state(v: Variant) -> void:
             var c := clampi(to_int((n as Dictionary).get(str(who)), 0), 0, 9999)
             if c > 0:
                 count[who] = c
+    read = {}
+    var d: Variant = (v as Dictionary).get("d") if v is Dictionary else null
+    for who in count:   # bản lưu cũ chưa có "d": coi như đã đọc, không báo dồn
+        var r := clampi(to_int((d as Dictionary).get(str(who)), 0), 0, stage(who)) if d is Dictionary else stage(who)
+        if r > 0:
+            read[who] = r
     refresh()
 
 
@@ -115,7 +134,7 @@ func fill() -> void:
         var t := "Đã thân thiết · %s %s" % Chuyen.CHUYEN[who]["q"] if s == NEED.size() else "Giao thêm %d đơn để mở chuyện mới" % (int(NEED[s]) - n)
         col.add_child(label(t, 13, SOFT, HORIZONTAL_ALIGNMENT_LEFT))
         if s > 0:
-            var b := button("Đọc", 15, GREEN, Color.WHITE)
+            var b := button("Mới!" if is_new(who) else "Đọc", 15, Color("#e5483d") if is_new(who) else GREEN, Color.WHITE)
             b.custom_minimum_size = Vector2(66, 46)
             b.pressed.connect(func() -> void:
                 _show = who
@@ -127,6 +146,9 @@ func fill() -> void:
 
 func _fill_story(who: int) -> void:
     var s := stage(who)
+    if is_new(who):
+        read[who] = s
+        read_changed.emit()
     var d: Dictionary = Chuyen.CHUYEN[who]
     _title.text = "Chuyện của " + name_of(who)
     _sub.text = "Bấm Đóng để về danh sách khách"
