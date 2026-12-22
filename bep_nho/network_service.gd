@@ -7,9 +7,11 @@ signal remote_state_loaded(found: bool, state: Dictionary)
 signal remote_state_saved(ok: bool, revision: int)
 signal remote_state_conflict(state: Dictionary, revision: int)
 
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 const SERVER_URL := "https://116.118.3.75:8301"
 const TLS_CERT_PATH := "res://server_cert.pem"
 
+var server_url: String = Vai.server(SERVER_URL)
 var _update_http: HTTPRequest
 var _state_http: HTTPRequest
 var _state_busy := false
@@ -27,12 +29,12 @@ var latest_sha256 := ""
 
 func _ready() -> void:
     var certificate := X509Certificate.new()
-    var cert_error := certificate.load(TLS_CERT_PATH)
+    var cert_error := certificate.load(Vai.cert(TLS_CERT_PATH))
     if cert_error == OK:
         _tls_options = TLSOptions.client(certificate)
         _tls_ready = true
     else:
-        push_error("network_service: không tải được %s (mã %d)." % [TLS_CERT_PATH, cert_error])
+        push_error("network_service: không tải được %s (mã %d)." % [Vai.cert(TLS_CERT_PATH), cert_error])
         call_deferred("_emit_missing_certificate")
 
     _update_http = HTTPRequest.new()
@@ -64,7 +66,7 @@ func check_update(current_version_code: int) -> void:
     _current_version_code = current_version_code
     if _update_busy:
         return   # đang hỏi rồi, kết quả sẽ về qua _on_update_completed
-    var err := _update_http.request(SERVER_URL + "/manifest.json")
+    var err := _update_http.request(server_url + "/manifest.json")
     _update_busy = err == OK
     if err != OK:
         update_failed.emit("Không gửi được yêu cầu kiểm tra bản mới.")
@@ -81,7 +83,7 @@ func _on_update_completed(result: int, response_code: int, _headers: PackedStrin
     var version_code := int(parsed.get("version_code", 0))
     var version_name := str(parsed.get("version_name", ""))
     var apk_url := str(parsed.get("apk_url", ""))
-    if version_code <= 0 or version_name.is_empty() or not apk_url.begins_with(SERVER_URL + "/"):
+    if version_code <= 0 or version_name.is_empty() or not apk_url.begins_with(server_url + "/"):
         update_failed.emit("Manifest thiếu phiên bản hoặc đường dẫn APK không hợp lệ.")
         return
     latest_sha256 = str(parsed.get("sha256", ""))
@@ -99,7 +101,7 @@ func load_state(client_id: String) -> void:
         return
     _state_busy = true
     _state_mode = "load"
-    var url := SERVER_URL + "/api/v1/state?client_id=" + client_id.uri_encode()
+    var url := server_url + "/api/v1/state?client_id=" + client_id.uri_encode()
     var err := _state_http.request(url)
     if err != OK:
         _state_busy = false
@@ -123,7 +125,7 @@ func _send_pending_state() -> void:
     _inflight_revision = _pending_state_revision
     _inflight_state_body = _pending_state_body
     var headers := PackedStringArray(["Content-Type: application/json"])
-    var err := _state_http.request(SERVER_URL + "/api/v1/state", headers, HTTPClient.METHOD_POST, _inflight_state_body)
+    var err := _state_http.request(server_url + "/api/v1/state", headers, HTTPClient.METHOD_POST, _inflight_state_body)
     if err != OK:
         _state_busy = false
         _state_mode = ""

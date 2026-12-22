@@ -26,6 +26,7 @@ var _was_tired := false
 var _qtick := 0.0
 var _http_status: HTTPRequest
 
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 const SERVER_URL := "https://116.118.3.75:8301"
 const TLS_CERT_PATH := "res://server_cert.pem"
 const PENDING_PATH := "user://bep_nho_shop_pending.json"
@@ -53,12 +54,12 @@ func _ready() -> void:
     _http.request_completed.connect(_on_done)
     add_child(_http)
     var cert := X509Certificate.new()
-    var cert_error := cert.load(TLS_CERT_PATH)
+    var cert_error := cert.load(Vai.cert(TLS_CERT_PATH))
     if cert_error == OK:
         _http.set_tls_options(TLSOptions.client(cert))
         _tls_ready = true
     else:
-        push_error("shop_panel: không tải được %s (mã %d)." % [TLS_CERT_PATH, cert_error])
+        push_error("shop_panel: không tải được %s (mã %d)." % [Vai.cert(TLS_CERT_PATH), cert_error])
     _http_status = HTTPRequest.new()
     _http_status.timeout = 15.0
     _http_status.request_completed.connect(_on_status)
@@ -83,7 +84,7 @@ func setup(client_id: String) -> void:
         call_deferred("_retry_pending")
 
 func open() -> void:
-    _status.text = "Miễn phí · chồng lo hết, chọn một gói" if _tls_ready else "Thiếu chứng chỉ máy chủ"
+    _status.text = Vai.t("Miễn phí · chồng lo hết, chọn một gói") if _tls_ready else "Thiếu chứng chỉ máy chủ"
     _show_quota()
     request_status()
     _root.visible = true
@@ -102,10 +103,10 @@ func claim(pack_id: String) -> bool:
     var want := _find(pack_id)
     if not want.is_empty() and _pending.is_empty() and (int(want["energy"]) > energy_left or int(want["coins"]) > coins_left):
         _show_quota()
-        _pop_label("Chồng kiệt sức 😵")
+        _pop_label(Vai.t("Chồng kiệt sức 😵"))
         return false
     if _chong_fx != null:
-        _chong_fx.call("cry")   # chồng khóc mỗi lần bị bóc lột (bấm liên tục thì chạy lại)
+        _chong_fx.call("level_up" if Vai.la_ba() else "cry")   # chồng khóc mỗi lần bị bóc lột (bấm liên tục thì chạy lại)
     if not _tls_ready:
         _status.text = "Thiếu chứng chỉ máy chủ"
         update_failed.emit("Thiếu chứng chỉ máy chủ")
@@ -127,14 +128,14 @@ func claim(pack_id: String) -> bool:
             _status.text = "Không lưu được, thử lại nhé."
             return false
     var body := JSON.stringify({"client_id": _client_id, "pack": pack["id"], "grant_id": grant_id})
-    var err := _http.request(SERVER_URL + "/api/v1/shop/claim", PackedStringArray(["Content-Type: application/json"]),
+    var err := _http.request(Vai.server(SERVER_URL) + "/api/v1/shop/claim", PackedStringArray(["Content-Type: application/json"]),
             HTTPClient.METHOD_POST, body)
     if err != OK:
         _status.text = "Không gửi được yêu cầu, thử lại nhé."
         return false
     _busy = true
     _set_buttons(false)
-    _status.text = "Đang bóc lột chồng..."
+    _status.text = Vai.t("Đang bóc lột chồng...")
     return true
 
 func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
@@ -153,7 +154,7 @@ func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
             _pending.erase(tg)
             _write_pending()
         _show_quota()
-        _pop_label("Chồng kiệt sức 😵")
+        _pop_label(Vai.t("Chồng kiệt sức 😵"))
         return
     if not (data is Dictionary) or not bool(data.get("ok", false)):
         _status.text = "Máy chủ chưa duyệt gói này."
@@ -166,7 +167,7 @@ func _on_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
     var e := int(data.get("energy_add", pack["energy"]))
     var c := int(data.get("coins_add", pack["coins"]))
     granted.emit(gid, e, c)
-    _status.text = "Đã bóc lột chồng %s!" % pack["title"]
+    _status.text = Vai.t("Đã bóc lột chồng %s!") % pack["title"]
     _show_quota(false)
     _pop_label("+" + pack["title"])
 
@@ -244,10 +245,10 @@ func _build() -> void:
     box.add_theme_constant_override("separation", 10)
     panel.add_child(box)
     var title := Label.new()
-    title.text = "CHỒNG"
+    title.text = Vai.t("CHỒNG")
     # ảnh "Chồng" (nam trẻ đẹp trai, tự vẽ: assets/chong.svg) — chủ yêu cầu 21/12
     var av := TextureRect.new()
-    av.texture = load("res://assets/chong.svg")
+    av.texture = load(Vai.anh_ban_doi())
     av.custom_minimum_size = Vector2(96, 96)
     av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -260,7 +261,7 @@ func _build() -> void:
     box.add_child(title)
     for p in PACKS:
         var b := Button.new()
-        b.text = str(p.get("label", "Nhận " + str(p["title"])))
+        b.text = Vai.t(str(p.get("label", "Nhận " + str(p["title"]))))
         b.custom_minimum_size.y = 50
         b.add_theme_font_size_override("font_size", 16)
         b.add_theme_color_override("font_color", Color("#241a12"))
@@ -311,7 +312,7 @@ func is_tired() -> bool:
 func request_status() -> void:
     if not _tls_ready or _client_id.is_empty() or _http_status.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
         return
-    _http_status.request(SERVER_URL + "/api/v1/shop/status", PackedStringArray(["Content-Type: application/json"]),
+    _http_status.request(Vai.server(SERVER_URL) + "/api/v1/shop/status", PackedStringArray(["Content-Type: application/json"]),
             HTTPClient.METHOD_POST, JSON.stringify({"client_id": _client_id}))
 
 func _on_status(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
@@ -347,9 +348,9 @@ func _show_quota(overwrite_status: bool = true) -> void:
     var left := maxi(0, reset_at - server_now())
     var hm := "%d giờ %02d phút" % [int(float(left) / 3600.0), int(float(left % 3600) / 60.0)]
     if is_tired():
-        _status.text = "😵 Chồng đã kiệt sức rồi! Hồi sức sau %s." % hm
+        _status.text = Vai.t("😵 Chồng đã kiệt sức rồi! Hồi sức sau %s.") % hm
     elif overwrite_status or reset_at > 0:
-        _status.text = "Chồng còn sức: %d xu · %d năng lượng" % [coins_left, energy_left] + ((" · hồi đủ sau " + hm) if reset_at > 0 else "")
+        _status.text = Vai.t("Chồng còn sức: %d xu · %d năng lượng") % [coins_left, energy_left] + ((" · hồi đủ sau " + hm) if reset_at > 0 else "")
 
 func _process(delta: float) -> void:
     _qtick += delta

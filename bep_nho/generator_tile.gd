@@ -2,7 +2,7 @@ extends Node
 ## Máy tạo nguyên liệu NẰM TRÊN BÀN (acc3 viết, file riêng).
 ##
 ## Mỗi máy chiếm 1 ô của bàn 7x7. Chạm máy -> nhả 1 món cấp 1 (đôi khi cấp 2) của chuỗi máy đó ra Ô TRỐNG GẦN NHẤT,
-## tốn 1 năng lượng. Mỗi máy có số lượt (mặc định 8); hết lượt thì nghỉ hồi (mặc định 90 giây) rồi đầy lại.
+## tốn 1 năng lượng. 22/12 chủ: máy KHÔNG GIỚI HẠN lượt, không nghỉ hồi (UNLIMITED = true; false = luật cũ 8 lượt / 90 giây).
 ## Giữa 2 lần chạm có hồi chiêu ngắn 0.25 giây để không bấm đúp nhầm. Thời gian tính theo giờ hệ thống nên tắt
 ## game vẫn hồi. Máy mới mở theo cấp bếp (dùng merge_chains.gd).
 ##
@@ -14,6 +14,7 @@ signal produced(cell: int, slot: int, kind: int, tier: int)
 const Chains = preload("res://merge_chains.gd")
 const GENERATOR_MARK := -1
 const TAP_COOLDOWN := 0.25
+const UNLIMITED := true
 const DEFAULT_CHARGES := 8
 const DEFAULT_RECHARGE := 90.0
 const TIER2_CHANCE := 0.12
@@ -30,7 +31,8 @@ var columns := 7
 var rows := 7
 var _gens: Array = []      # {"cell", "kinds", "charges", "max", "recharge", "refill_at" (unix, 0 = không chờ)}
 var _last_tap := 0.0
-var recharge_mult := 1.0   # >1 = máy nạp lượt nhanh hơn (lợi ích khu đã xây, main.gd đặt)
+var recharge_mult := 1.0   # >1 = máy nạp lượt nhanh hơn (chỉ dùng khi UNLIMITED = false)
+var tier2_bonus := 0.0     # cộng thêm cơ hội ra món cấp 2 (lợi ích khu đã xây, main.gd đặt)
 var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
@@ -128,7 +130,7 @@ func tap(cell: int, board: Array, energy: int) -> Dictionary:
     if int(g["charges"]) <= 0:
         return {"ok": false, "reason": "Máy đang nghỉ, còn %s." % _fmt_time(seconds_left(cell))}
     if energy <= 0:
-        return {"ok": false, "reason": "Hết năng lượng rồi, chờ hồi hoặc bấm CHỒNG để bóc lột nhé!"}
+        return {"ok": false, "reason": preload("res://vai.gd").t("Hết năng lượng rồi, chờ hồi hoặc bấm CHỒNG để bóc lột nhé!")}
     var slot := nearest_empty(board, cell)
     if slot < 0:
         return {"ok": false, "reason": "Bàn đầy, hãy ghép, giao hoặc bán bớt món."}
@@ -138,8 +140,9 @@ func tap(cell: int, board: Array, energy: int) -> Dictionary:
     _last_tap = now
     var kinds: Array = g["kinds"]
     var kind := int(kinds[_rng.randi_range(0, kinds.size() - 1)])
-    var tier := 2 if _rng.randf() < TIER2_CHANCE else 1
-    g["charges"] = int(g["charges"]) - 1
+    var tier := 2 if _rng.randf() < TIER2_CHANCE + tier2_bonus else 1
+    if not UNLIMITED:
+        g["charges"] = int(g["charges"]) - 1
     if int(g["charges"]) <= 0:
         g["refill_at"] = int(Time.get_unix_time_from_system()) + int(float(g["recharge"]) / maxf(1.0, recharge_mult))
     produced.emit(cell, slot, kind, tier)
@@ -182,7 +185,7 @@ func decorate(button: Button, cell: int) -> void:
     button.add_theme_constant_override("icon_max_width", int(maxf(24.0, button.size.x * (0.78 if has_art else 0.55))))
     button.add_theme_font_size_override("font_size", 11 if has_art else 13)
     var left := int(g["charges"])
-    var info := ("⚡1 · %d" % left) if left > 0 else ("⏳" + _fmt_time(seconds_left(cell)))
+    var info := ("⚡1" if UNLIMITED else "⚡1 · %d" % left) if left > 0 else ("⏳" + _fmt_time(seconds_left(cell)))
     if has_art:
         # máy to kín ô; năng lượng + lượt còn lại = nhãn nhỏ đè ở đáy ô
         button.text = ""
@@ -211,7 +214,9 @@ func decorate(button: Button, cell: int) -> void:
     var names := []
     for kk in kinds:
         names.append(Chains.chain_name(int(kk)))
-    button.tooltip_text = "Máy %s · chạm để tạo (1 năng lượng) · còn %d/%d lượt" % [", ".join(names), left, int(g["max"])]
+    button.tooltip_text = "Máy %s · chạm để tạo (1 năng lượng)" % ", ".join(names)
+    if not UNLIMITED:
+        button.tooltip_text += " · còn %d/%d lượt" % [left, int(g["max"])]
     var sb := StyleBoxFlat.new()
     sb.bg_color = Color("#fff4dc") if left > 0 else Color("#d9d2c6")
     sb.set_corner_radius_all(12)
@@ -267,6 +272,11 @@ func _find(cell: int) -> int:
 ## Đầy lại máy nếu đã tới giờ. Trả true nếu vừa đầy.
 func _update_refill(gi: int) -> bool:
     var g: Dictionary = _gens[gi]
+    if UNLIMITED:   # bản lưu cũ đang nghỉ -> chạy lại ngay
+        var was_resting := int(g["charges"]) <= 0
+        g["charges"] = int(g["max"])
+        g["refill_at"] = 0
+        return was_resting
     var at := int(g["refill_at"])
     var now := int(Time.get_unix_time_from_system())
     # acc3 21/12 (Codex soát lỗi #4): đồng hồ máy bị chỉnh LÙI -> giờ chờ không được dài hơn 1 chu kỳ nghỉ.

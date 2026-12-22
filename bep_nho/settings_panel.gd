@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Cài đặt (nút bánh răng ở màn nhà hàng, kiểu game gốc — acc2 21/12/2026).
 ## Nhạc nền / Âm thanh / Rung / Xem lại hướng dẫn / phiên bản. Lưu user://settings.cfg mục audio.
 
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 const CFG := "user://settings.cfg"
 
 var _game: Node
@@ -62,9 +63,12 @@ func setup(game: Node, version_name: String) -> void:
     _sfx_b = _row_btn(box, _toggle_sfx)
     _vib_b = _row_btn(box, _toggle_vib)
     var tut_b := _row_btn(box, _replay_tutorial)
-    tut_b.text = "Xem lại hướng dẫn của Nhi Anh"
+    tut_b.text = Vai.t("Xem lại hướng dẫn của Nhi Anh")
+    if Vai.ban_be():
+        var gd_b := _row_btn(box, func() -> void: _game.call("doi_gia_dinh"))
+        gd_b.text = "Đổi tên bé / trả lời lại"
     _ver = Label.new()
-    _ver.text = "Bếp Nhỏ %s · làm tặng mẹ Nhi Anh" % version_name
+    _ver.text = ("Bếp Nhỏ %s · quán nhà bé " % version_name + Vai.ten_be()) if Vai.ban_be() else "Bếp Nhỏ %s · làm tặng mẹ Nhi Anh" % version_name
     _ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _ver.add_theme_font_size_override("font_size", 13)
     _ver.add_theme_color_override("font_color", Color("#8a6a4a"))

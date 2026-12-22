@@ -14,7 +14,7 @@ const MAX_ENERGY := 30
 const ENERGY_CAP := 9999
 const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
-const CURRENT_VERSION_CODE := 36
+const CURRENT_VERSION_CODE := 40
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt"]
@@ -83,7 +83,13 @@ const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
-const VERSION_NAME := "0.8.0"
+var dish_info: CanvasLayer   # chạm khách -> món cần nguyên liệu gì
+var area_map: CanvasLayer    # bản đồ các khu
+var book: CanvasLayer        # sổ món
+var weekly: CanvasLayer      # thử thách tuần (weekly_quest.gd, có file mới bật)
+var found: Array = [0, 0, 0, 0, 0, 0, 0]   # cấp món cao nhất từng có của mỗi chuỗi (sổ món)
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
+const VERSION_NAME := "0.8.4"
 var gems := 0
 var spin_next := 0
 var info_label: Label
@@ -163,6 +169,30 @@ func _ready() -> void:
     settings = preload("res://settings_panel.gd").new()
     add_child(settings)
     settings.setup(self, VERSION_NAME)
+    book = preload("res://collection_book.gd").new()
+    add_child(book)
+    book.setup(self)
+    area_map = preload("res://area_map.gd").new()
+    add_child(area_map)
+    area_map.setup(town)
+    area_map.view_area.connect(town.look_at_area)
+    town.book_pressed.connect(book.open)
+    town.map_pressed.connect(area_map.open)
+    if ResourceLoader.exists("res://weekly_quest.gd"):
+        weekly = load("res://weekly_quest.gd").new()
+        add_child(weekly)
+        weekly.setup(self)
+        if _pending_state.has("weekly"):
+            weekly.set_state(_pending_state["weekly"])
+        weekly.rewarded.connect(_on_weekly_reward)
+        weekly.changed.connect(_on_weekly_changed)
+        town.weekly_pressed.connect(weekly.open)
+        town.show_weekly(weekly.has_claimable())
+    dish_info = preload("res://dish_info.gd").new()
+    add_child(dish_info)
+    dish_info.setup(self)
+    orders.dish_tapped.connect(dish_info.open)
+    book.item_tapped.connect(dish_info.open.bind(""))
     town.wheel_pressed.connect(func() -> void: wheel.open())
     town.settings_pressed.connect(func() -> void: settings.open())
     town.open()
@@ -190,6 +220,12 @@ func _tut_deliver_target() -> Variant:
         if c >= 0 and not gens.is_generator(c) and i < cards.size():
             return {"from": cells[c], "to": cards[i]}
     return cards[0] if not cards.is_empty() else orders
+
+## Bản bạn bè: Cài đặt -> trả lời lại 2 câu hỏi (vao_game.gd). Tiến trình đã lưu trước khi đổi cảnh.
+func doi_gia_dinh() -> void:
+    _save_game()
+    get_tree().set_meta("doi_gia_dinh", true)
+    get_tree().change_scene_to_file("res://vao_game.tscn")
 
 func replay_tutorial() -> void:
     DirAccess.remove_absolute(ProjectSettings.globalize_path(tut.DONE_PATH))
@@ -366,7 +402,7 @@ func _on_stack_pressed() -> void:
     var slot: int = gens.nearest_empty(board, 24)
     if slot < 0:
         sfx.play("error")
-        status_label.text = "Bàn hết chỗ trống rồi mẹ ơi! Bán bớt hoặc cất vào KHO nha."
+        status_label.text = Vai.t("Bàn hết chỗ trống rồi mẹ ơi! Bán bớt hoặc cất vào KHO nha.")
         return
     var it: Array = reward_stack.pop_front()
     board[slot] = int(it[1])
@@ -431,10 +467,16 @@ func _on_town_task(energy_reward: int, area_finished: bool) -> void:
         chest.open(kitchen_level + 1, "Xây xong khu!")
         status_label.text = "Xây xong khu! Mở lợi ích mới: " + town.bonus_line(town.area - 1)
     tut.notify("build")
+    _week("build")
     _refresh()
     _save_game()
 
 func _notification(what: int) -> void:
+    if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+        for o in [dish_info, weekly, book, area_map]:   # Back đóng bảng đang mở trước, không thoát game
+            if o != null and o.is_open():
+                o.close()
+                return
     if what == NOTIFICATION_WM_GO_BACK_REQUEST and town != null and not town.is_open():
         _save_game()
         town.open()   # nút Back trên bàn ghép: về NHÀ HÀNG thay vì thoát game
@@ -583,7 +625,7 @@ func _on_chong_tired(tired: bool) -> void:
         else:
             D.detach(t)
     if tired and status_label != null:
-        status_label.text = "😵 Chồng đã kiệt sức rồi! 2 tiếng nữa mới bóc lột tiếp được nha."
+        status_label.text = Vai.t("😵 Chồng đã kiệt sức rồi! 2 tiếng nữa mới bóc lột tiếp được nha.")
 
 func _on_shop_granted(grant_id: String, energy_add: int, coins_add: int) -> void:
     if _shop_applied_grants.has(grant_id):
@@ -596,7 +638,7 @@ func _on_shop_granted(grant_id: String, energy_add: int, coins_add: int) -> void
     if _shop_applied_grants.size() > 32:
         _shop_applied_grants.pop_front()
     sfx.play("gift")
-    status_label.text = "Bóc lột chồng: +%d năng lượng, +%d xu." % [energy_add, coins_add]
+    status_label.text = Vai.t("Bóc lột chồng: +%d năng lượng, +%d xu.") % [energy_add, coins_add]
     _refresh()
     if _save_game():
         shop.acknowledge_grant(grant_id)
@@ -608,6 +650,36 @@ func _add_coins(amount: int) -> void:
 
 var _mach_t := 0.0
 var _mach_busy := {}   # ô máy đang chạy hiệu ứng chạm -> không nhún thở đè lên
+
+# ------------------------------------------------------------------ sổ món + thử thách tuần
+
+## Ghi nhận món đã từng có (bàn, kho, quà chờ). Món dưới thùng/kính chưa tính.
+func _note_found() -> void:
+    for c in board.size():
+        if board[c] > 0 and not is_locked(c):
+            _found_item(board_kinds[c], board[c])
+    for it in storage + reward_stack:
+        _found_item(int(it[0]), int(it[1]))
+
+func _found_item(kind: int, tier: int) -> void:
+    if kind >= 0 and kind < found.size() and tier > int(found[kind]):
+        found[kind] = tier
+
+func _week(kind: String, amount := 1) -> void:
+    if weekly != null and amount > 0:
+        weekly.progress(kind, amount)
+
+func _on_weekly_reward(energy_add: int, coins_add: int, gems_add: int) -> void:
+    energy = mini(energy + maxi(0, energy_add), ENERGY_CAP)
+    _add_coins(maxi(0, coins_add))
+    gems = clampi(gems + maxi(0, gems_add), 0, COIN_CAP)
+    sfx.play("gift")
+    _refresh()
+    _save_game()
+    town.refresh()
+
+func _on_weekly_changed() -> void:
+    town.show_weekly(weekly.has_claimable())
 
 func _process(delta: float) -> void:
     # máy còn lượt: nhún thở nhẹ mời chạm (như game gốc)
@@ -641,7 +713,7 @@ func _process(delta: float) -> void:
     _tick_accum += delta
     if _tick_accum >= 1.0:
         _tick_accum = 0.0
-        gens.recharge_mult = 1.0 + _bonus("machine")
+        gens.tier2_bonus = _bonus("machine")
         if gens.tick():
             _refresh()
         _update_energy_label()
@@ -708,11 +780,11 @@ func _build_ui() -> void:
         label.custom_minimum_size.y = 44
         label.add_theme_stylebox_override("normal", _panel(Color("#283f54"), 10))
         stats.add_child(label)
-    gift_button = _button("Chồng", Color("#7ec8f0"), Color("#10283a"))
-    gift_button.icon = load("res://assets/chong.svg")
+    gift_button = _button(Vai.t("Chồng"), Color("#7ec8f0"), Color("#10283a"))
+    gift_button.icon = load(Vai.anh_ban_doi())
     gift_button.expand_icon = true
     gift_button.add_theme_constant_override("icon_max_width", 34)
-    gift_button.tooltip_text = "Bóc lột chồng lấy năng lượng / xu"
+    gift_button.tooltip_text = Vai.t("Bóc lột chồng lấy năng lượng / xu")
     gift_button.custom_minimum_size = Vector2(96, 44)
     gift_button.pressed.connect(func() -> void: shop.open())
     stats.add_child(gift_button)
@@ -854,6 +926,7 @@ func _refresh() -> void:
         storage_ui.refresh()
     if town != null:
         town.refresh()
+    _note_found()
     level_bar.set_progress(kitchen_level, orders_on_level, ORDERS_PER_LEVEL)
     orders.set_max_tier(order_tier)
     orders.set_kinds(Chains.unlocked_kinds(kitchen_level), Callable(Chains, "name_of"))
@@ -1022,6 +1095,7 @@ func _tap_generator(index: int) -> void:
         board[r.slot] = r.tier
         board_kinds[r.slot] = r.kind
         energy -= r.energy_cost
+        _week("spawn")
         selected = -1
         _refresh()
         _save_game()
@@ -1144,6 +1218,8 @@ func _move_or_merge(source: int, destination: int) -> void:
         if board[destination] >= 3 and energy < MAX_ENERGY:
             energy += 1
         _add_coins(board[destination])
+        _week("merge")
+        _week("coin", board[destination])
         status_label.text = "Ghép ra %s! +%d xu" % [Chains.name_of(board_kinds[destination], board[destination]), board[destination]]
         if unlock_glass:
             _fog_open(destination)
@@ -1193,6 +1269,8 @@ func _on_order_delivered(source: int, _reward: int) -> void:
     if town != null and town.pets != null:
         town.pets.gain_xp()   # pet đồng hành thêm kinh nghiệm
     _add_coins(reward)
+    _week("deliver")
+    _week("coin", reward)
     served += 1
     orders_on_level += 1
     order_tier = mini(mini(3 + int(served / 4), kitchen_level + 2), 6)
@@ -1202,6 +1280,7 @@ func _on_order_delivered(source: int, _reward: int) -> void:
     if orders_on_level >= ORDERS_PER_LEVEL:
         kitchen_level += 1
         orders_on_level = 0
+        _week("level")
         status_label.text = "Lên cấp bếp %d!" % kitchen_level
         if _fog_level_unlock() > 0:
             status_label.text += " Thùng số %d đã mở thành ô kính!" % kitchen_level
@@ -1253,7 +1332,7 @@ func _on_chest_claimed(r: Dictionary) -> void:
         var hf := FileAccess.open(STACK_HINT_PATH, FileAccess.WRITE)
         if hf != null:
             hf.store_string("1")
-        tut.say("Mẹ ơi có phần thưởng rồi nè! Mẹ bấm vào nút THƯỞNG để lấy từng món ra bàn nha!", stack_button)
+        tut.say(Vai.t("Mẹ ơi có phần thưởng rồi nè! Mẹ bấm vào nút THƯỞNG để lấy từng món ra bàn nha!"), stack_button)
     var opened := []
     for k in r["unlocked"]:
         opened.append(Chains.chain_name(int(k)))
@@ -1285,6 +1364,11 @@ func _game_state() -> Dictionary:
     state["stack"] = reward_stack
     state["bottom_filled"] = bottom_filled
     state["storage"] = storage
+    state["found"] = found
+    if weekly != null:
+        state["weekly"] = weekly.get_state()
+    elif _pending_state.has("weekly"):
+        state["weekly"] = _pending_state["weekly"]
     if orders != null:
         state["orders"] = orders.get_state()
     if chest != null:
@@ -1373,6 +1457,9 @@ func _apply_game_state(data: Dictionary) -> bool:
             for it in arr:
                 if it is Array and (it as Array).size() == 2 and dst.size() < (64 if key == "stack" else STORAGE_SLOTS):
                     dst.append([clampi(int(it[0]), 0, Chains.chain_count() - 1), clampi(int(it[1]), 1, 7)])
+    var saved_found: Variant = data.get("found", null)
+    for k in found.size():
+        found[k] = clampi(int(saved_found[k]), 0, 7) if saved_found is Array and k < (saved_found as Array).size() else 0
     bottom_filled = bool(data.get("bottom_filled", false))
     var saved_fog: Variant = data.get("fog", null)
     if saved_fog is Array and (saved_fog as Array).size() == CELL_COUNT:
@@ -1392,6 +1479,8 @@ func _restore_module_state(data: Dictionary) -> void:
         chest.set_state(data.get("chests"))
     if town != null and data.has("build"):
         town.set_state(data.get("build"))
+    if weekly != null and data.has("weekly"):
+        weekly.set_state(data.get("weekly"))
 
 ## Lợi ích từ các khu đã xây xong (town.gd AREA_BONUS). Trước khi town tạo thì đọc từ bản lưu.
 func _bonus(kind: String) -> float:

@@ -16,6 +16,7 @@ signal finished
 
 ## 21/12 tối (acc2): người hướng dẫn là bé NHI ANH, gọi người chơi là "mẹ" (game làm tặng vợ chủ).
 ## Bản mới dùng file đánh dấu mới -> ai đã xem hướng dẫn cũ vẫn được Nhi Anh chào lại một lần.
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 const DONE_PATH := "user://bep_nho_tutorial_nhianh_done"
 const STEPS := [
     {"id": "intro", "tap": true, "text": "Chào mẹ, con là Nhi Anh, ba bắt con phải hướng dẫn cho mẹ cách chơi game này, giờ con sẽ hướng dẫn cho mẹ nhé!"},
@@ -88,7 +89,7 @@ func _init() -> void:
     row.add_theme_constant_override("separation", 10)
     _bubble.add_child(row)
     var face := TextureRect.new()
-    face.texture = load("res://assets/guide_nhi_anh.svg")
+    face.texture = load(Vai.anh_huong_dan())
     face.custom_minimum_size = Vector2(84, 84)
     face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -100,7 +101,7 @@ func _init() -> void:
     col.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_child(col)
     var who := Label.new()
-    who.text = "Nhi Anh"
+    who.text = Vai.ten_be()
     who.add_theme_font_size_override("font_size", 14)
     who.add_theme_color_override("font_color", Color("#e0507e"))
     who.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -125,7 +126,7 @@ func _init() -> void:
     col.add_child(brow)
     brow.add_child(_skip)
     _next = Button.new()
-    _next.text = "Tiếp nha mẹ ▶"
+    _next.text = Vai.t("Tiếp nha mẹ ▶")
     _next.custom_minimum_size = Vector2(120, 40)
     _next.add_theme_font_size_override("font_size", 15)
     var ns := StyleBoxFlat.new()
@@ -192,7 +193,7 @@ func _finish() -> void:
     finished.emit()
 
 func _show_step() -> void:
-    _text.text = String(STEPS[_step]["text"])
+    _text.text = Vai.t(String(STEPS[_step]["text"]))
     var tap: bool = bool(STEPS[_step].get("tap", false))
     _next.visible = tap
     _finger.visible = not tap

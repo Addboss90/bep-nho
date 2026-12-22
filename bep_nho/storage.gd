@@ -2,6 +2,8 @@ extends CanvasLayer
 ## KHO 12 ô (kiểu tủ lạnh của game gốc, acc2 21/12/2026). Kéo món vào nút KHO để cất, mở kho chạm món để lấy ra bàn.
 ## main.gd giữ dữ liệu (main.storage: Array[[kind, tier]]), file này chỉ vẽ bảng.
 
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
+
 const SLOTS := 12
 
 var _game: Node
@@ -44,7 +46,7 @@ func setup(game: Node) -> void:
     box.add_theme_constant_override("separation", 10)
     panel.add_child(box)
     var head := Label.new()
-    head.text = "Kho của mẹ"
+    head.text = Vai.t("Kho của mẹ")
     head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     head.add_theme_font_size_override("font_size", 24)
     head.add_theme_color_override("font_color", Color("#b8501e"))
@@ -113,4 +115,4 @@ func _take(i: int) -> void:
     if bool(_game.call("take_from_storage", i)):
         refresh()
     else:
-        _info.text = "Bàn hết chỗ trống rồi mẹ ơi!"
+        _info.text = Vai.t("Bàn hết chỗ trống rồi mẹ ơi!")

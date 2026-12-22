@@ -12,6 +12,7 @@ extends PanelContainer
 ## Lưu/nạp: orders.get_state() -> Array; orders.set_state(arr)
 
 signal order_delivered(source_cell: int, reward: int)
+signal dish_tapped(kind: int, tier: int, customer: String)   # chạm thẻ khách -> main.gd mở dish_info.gd
 
 const SLOTS := 3
 var _avfx: Array = []
@@ -23,6 +24,7 @@ func celebrate() -> void:
             fx.call("level_up")
     _avfx = _avfx.filter(func(x: Variant) -> bool: return is_instance_valid(x))
 
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 const CUSTOMERS := [
     ["Bé Na", Color("#f29bb2")], ["Ông Tư", Color("#8fb3d9")], ["Cô Mai", Color("#f2c46d")],
     ["Chú Bảy", Color("#8fd19e")], ["Bà Ba", Color("#c9a3e6")], ["Anh Khoa", Color("#f0a070")],
@@ -74,6 +76,15 @@ func update_ready() -> void:
         if l != null and is_instance_valid(l):
             l.visible = not ok
 
+## Chạm (nhấc tay trong thẻ) = xem món cần nguyên liệu gì. Nút ✓ Giao tự nhận chạm riêng nên không lẫn.
+func _on_card_input(e: InputEvent, i: int) -> void:
+    if not (e is InputEventMouseButton) or e.button_index != MOUSE_BUTTON_LEFT or e.pressed:
+        return
+    if i >= _orders.size() or not Rect2(Vector2.ZERO, _cards[i].size).has_point(e.position):
+        return
+    var o: Dictionary = _orders[i]
+    dish_tapped.emit(int(o["kind"]), int(o["tier"]), Vai.ten_khach(int(o["who"]), CUSTOMERS[int(o["who"])][0]))
+
 func _tap_ready(i: int) -> void:
     var c := find_match(i)
     if c >= 0:
@@ -97,6 +108,7 @@ func _init() -> void:
         card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         card.custom_minimum_size = Vector2(0, 142)
         card.set_drag_forwarding(Callable(), Callable(self, "_can_drop").bind(i), Callable(self, "_drop").bind(i))
+        card.gui_input.connect(_on_card_input.bind(i))
         row.add_child(card)
         _cards.append(card)
 
@@ -245,7 +257,8 @@ func _redraw(i: int) -> void:
     _set_glow(i, false)
     card.scale = Vector2.ONE
     var o: Dictionary = _orders[i]
-    var who: Array = CUSTOMERS[o["who"]]
+    var who: Array = CUSTOMERS[o["who"]].duplicate()
+    who[0] = Vai.ten_khach(int(o["who"]), who[0])
     var box := VBoxContainer.new()
     box.alignment = BoxContainer.ALIGNMENT_CENTER
     box.add_theme_constant_override("separation", 2)
@@ -253,7 +266,7 @@ func _redraw(i: int) -> void:
     card.add_child(box)
     # mặt khách: ảnh đại diện tự vẽ phong cách người Việt (assets/customers/<số>.svg, acc2 21/12);
     # thiếu ảnh thì quay về hình tròn màu + chữ cái đầu.
-    var av_path := "res://assets/customers/%d.svg" % int(o["who"])
+    var av_path := "res://assets/customers/%d.svg" % Vai.so_anh_khach(int(o["who"]))
     if ResourceLoader.exists(av_path.replace(".svg", ".png")):
         av_path = av_path.replace(".svg", ".png")   # ảnh vẽ mới (ve_tranh) ưu tiên
     if ResourceLoader.exists(av_path):
@@ -314,6 +327,20 @@ func _redraw(i: int) -> void:
     tl.add_theme_color_override("font_color", Color("#5a3a1a"))
     tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
     want.add_child(tl)
+    var q := Label.new()   # dấu ? nhỏ: chạm để xem nguyên liệu
+    q.text = "?"
+    q.custom_minimum_size = Vector2(18, 18)
+    q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    q.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    q.add_theme_font_size_override("font_size", 12)
+    q.add_theme_color_override("font_color", Color.WHITE)
+    var qs := StyleBoxFlat.new()
+    qs.bg_color = Color("#2a9aa0")
+    qs.set_corner_radius_all(9)
+    q.add_theme_stylebox_override("normal", qs)
+    q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    want.add_child(q)
     var rw := Label.new()
     rw.text = "+%d xu" % (6 + o["tier"] * 6)
     rw.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

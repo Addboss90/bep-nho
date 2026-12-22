@@ -5,6 +5,7 @@ extends CanvasLayer
 
 signal finished
 
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 const STAGES := [
     "Đang nhóm lửa bếp...",
     "Đang đi chợ mua rau...",
@@ -84,7 +85,7 @@ func _ready() -> void:
     box.add_theme_constant_override("separation", 8)
     box.mouse_filter = Control.MOUSE_FILTER_IGNORE
     _root.add_child(box)
-    _stage = _label(STAGES[0], 18, Color("#fff4dc"))
+    _stage = _label(Vai.t(STAGES[0]), 18, Color("#fff4dc"))
     box.add_child(_stage)
     _bar = ProgressBar.new()
     _bar.custom_minimum_size = Vector2(0, 22)
@@ -101,7 +102,7 @@ func _ready() -> void:
     _bar.add_theme_stylebox_override("background", sb_bg)
     _bar.add_theme_stylebox_override("fill", sb_fg)
     box.add_child(_bar)
-    var tip := _label(TIPS[randi() % TIPS.size()], 14, Color("#d8e6f0"))
+    var tip := _label(Vai.t(TIPS[randi() % TIPS.size()]), 14, Color("#d8e6f0"))
     tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     box.add_child(tip)
     _tap = _label("Chạm để vào bếp", 24, Color("#ffe27a"))
@@ -128,7 +129,7 @@ func _process(d: float) -> void:
     var k := clampf(_t / DURATION, 0.0, 1.0)
     # chạy nhanh đầu, chậm dần (giống tải thật)
     _bar.value = (1.0 - pow(1.0 - k, 2.2)) * 100.0
-    _stage.text = STAGES[mini(int(k * (STAGES.size() - 1) + 0.0001), STAGES.size() - 1)]
+    _stage.text = Vai.t(STAGES[mini(int(k * (STAGES.size() - 1) + 0.0001), STAGES.size() - 1)])
     if k >= 1.0 and not _ready_to_go:
         _ready_to_go = true
         _tap.visible = true

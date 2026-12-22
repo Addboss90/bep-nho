@@ -3,6 +3,8 @@ extends CanvasLayer
 ## Miễn phí 1 lần mỗi FREE_HOURS giờ; hết lượt thì quay bằng kim cương.
 ## main.gd: wheel.setup(self) — main cần có biến gems, spin_next và hàm spin_result(kind, amount, paid).
 
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
+
 const FREE_HOURS := 4
 const GEM_COST := 10
 const SEGMENTS := [
@@ -166,7 +168,7 @@ func _spin() -> void:
         _spinning = false
         var s: Dictionary = SEGMENTS[idx]
         _game.call("spin_result", String(s["k"]), int(s["n"]), paid)
-        _info.text = "Mẹ trúng %s!" % String(s["t"])
+        _info.text = Vai.t("Mẹ trúng %s!") % String(s["t"])
         _btn.disabled = false
         get_tree().create_timer(1.6).timeout.connect(_update))
 

@@ -24,6 +24,7 @@ var _tracks: Array = [null, null, null, null]
 var _thread: Thread
 var _building: int = -1
 var _elapsed: float = 0.0
+var _huy: bool = false   # đang thoát / đổi cảnh: luồng dựng nhạc dừng sớm, không dựng bài kế
 var _rng := RandomNumberGenerator.new()
 
 
@@ -38,6 +39,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_huy = true
 	if _thread != null and _thread.is_started():
 		_thread.wait_to_finish()
 
@@ -124,6 +126,8 @@ func _build_next() -> void:
 
 
 func _on_built(i: int, s: AudioStreamWAV) -> void:
+	if _huy:
+		return   # _exit_tree đã chờ luồng xong; đừng mở luồng mới khi node sắp bị xoá
 	_thread.wait_to_finish()
 	_tracks[i] = s
 	if i == current and enabled and not _players[_active].playing:
@@ -185,12 +189,16 @@ func _build(i: int) -> void:
 	buf.fill(0.0)
 	var bar: int = int(4 * beat * RATE)
 	for b in chords.size():
+		if _huy:
+			return
 		var ch: Array = chords[b]
 		var start: int = b * bar
 		_pad(buf, start, int(bar * 1.6), _freq(int(ch[0])), 0.10, 1.0)
 		for k in range(1, ch.size()):
 			_pad(buf, start, int(bar * 1.5), _freq(int(ch[k])), 0.035, 1.4)
 	for m in d["melody"]:
+		if _huy:
+			return
 		_bell(buf, int(float(m[0]) * beat * RATE), _freq(int(m[1])), 0.11)
 	if float(d["water"]) > 0.0:
 		_stream_water(buf, float(d["water"]))
@@ -205,11 +213,14 @@ func _build(i: int) -> void:
 	if bool(d["crickets"]):
 		_crickets(buf)
 	var data := PackedByteArray()
-	data.resize(n * 2)
+	# Đệm thêm 1 mẫu ở cuối: Godot 4.8 đọc cả mẫu số loop_end mỗi lần lặp; không đệm thì đọc ra ngoài
+	# bộ nhớ -> Android văng game (SIGSEGV, godot #124849). Mẫu đệm = mẫu đầu nên vòng lặp vẫn liền mạch.
+	data.resize((n + 1) * 2)
 	for k in n:
 		var v: float = buf[k]
 		v = v / (1.0 + absf(v))
 		data.encode_s16(k * 2, int(clampf(v * 1.6, -1.0, 1.0) * 30000.0))
+	data.encode_s16(n * 2, data.decode_s16(0))
 	var s := AudioStreamWAV.new()
 	s.format = AudioStreamWAV.FORMAT_16_BITS
 	s.mix_rate = RATE

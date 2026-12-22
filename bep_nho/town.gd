@@ -14,11 +14,14 @@ signal opened
 signal wheel_pressed
 signal update_pressed
 signal settings_pressed
+signal book_pressed
+signal map_pressed
+signal weekly_pressed
 
 const ENERGY_REWARD := 15
 ## ===== LỢI ÍCH KHI XÂY XONG KHU (22/12 chủ) =====
 ## Mỗi khu xây xong cho 1 lợi ích vĩnh viễn, cộng dồn. Loại: "coin" = % xu thêm mỗi đơn,
-## "energy" = % hồi năng lượng nhanh hơn, "machine" = % máy nạp lại lượt nhanh hơn. Đổi số ở đây.
+## "energy" = % hồi năng lượng nhanh hơn, "machine" = % cơ hội máy ra món cấp 2 (22/12: máy hết giới hạn lượt). Đổi số ở đây.
 const AREA_BONUS := [
     ["coin", 3],      # 1 Quán cơm nhà mình
     ["energy", 5],    # 2 Vườn rau sau nhà
@@ -29,7 +32,7 @@ const AREA_BONUS := [
     ["machine", 5],   # 7 Bãi biển
     ["energy", 5],    # 8 Đình làng
 ]
-const BONUS_TEXT := {"coin": "+%d%% xu mỗi đơn", "energy": "+%d%% tốc độ hồi năng lượng", "machine": "+%d%% tốc độ máy nạp lượt"}
+const BONUS_TEXT := {"coin": "+%d%% xu mỗi đơn", "energy": "+%d%% tốc độ hồi năng lượng", "machine": "+%d%% cơ hội máy ra món cấp 2"}
 const AREAS := [
     {"name": "Quán cơm nhà mình", "tasks": [
         {"name": "Dọn rác trước quán", "cost": 10},
@@ -108,6 +111,8 @@ var _dlg_btn: Button
 var _dlg_msg: Label
 var _root: Control
 var pets: Control   # thú cưng đồng hành (pets.gd)
+var weekly_button: Button   # Thử thách tuần (ẩn tới khi main.gd gọi show_weekly)
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 var chong_button: Button   # nút Chồng góc trên (chóng mặt khi chồng kiệt sức)
 
 
@@ -187,6 +192,17 @@ func close() -> void:
     _root.visible = false
 
 
+## Bản đồ -> Xem: đưa camera tới khu đã xây.
+func look_at_area(i: int) -> void:
+    _scene.center_on_plot(i)
+
+
+## Hiện nút Thử thách tuần; dot = có thưởng chờ nhận.
+func show_weekly(dot: bool) -> void:
+    weekly_button.visible = true
+    weekly_button.text = "Thử thách\ntuần" + (" 🎁" if dot else "")
+
+
 func is_open() -> bool:
     return _root != null and _root.visible
 
@@ -207,7 +223,7 @@ func refresh() -> void:
         _scene.center_on_area.call_deferred()
     _scene.queue_redraw()
     if all_done():
-        _area_lbl.text = "Đã xây xong cả %d khu! Chờ khu mới nhé mẹ" % AREAS.size()
+        _area_lbl.text = Vai.t("Đã xây xong cả %d khu! Chờ khu mới nhé mẹ") % AREAS.size()
         _task_lbl.text = "Xong hết"
         _task_bar.value = 5
         _hammer.visible = false
@@ -258,8 +274,8 @@ func _build() -> void:
     _gem_lbl.custom_minimum_size.x = 70
     _gem_lbl.size_flags_horizontal = Control.SIZE_FILL
     top.add_child(_gem_lbl)
-    var shop_b := _btn("Chồng", Color("#7ec8f0"), Color("#10283a"))
-    shop_b.icon = load("res://assets/chong.svg")
+    var shop_b := _btn(Vai.t("Chồng"), Color("#7ec8f0"), Color("#10283a"))
+    shop_b.icon = load(Vai.anh_ban_doi())
     shop_b.expand_icon = true
     shop_b.add_theme_constant_override("icon_max_width", 34)
     shop_b.custom_minimum_size = Vector2(96, 46)
@@ -306,6 +322,28 @@ func _build() -> void:
     gear.custom_minimum_size = Vector2(64, 64)
     gear.pressed.connect(func() -> void: settings_pressed.emit())
     _root.add_child(gear)
+
+    # sổ món + bản đồ (xếp trên bánh răng, như game gốc) + thử thách tuần (dưới Thú cưng)
+    for it in [["📖", -314, book_pressed], ["🗺", -240, map_pressed]]:
+        var b := _btn(it[0], Color("#2fb3c0"), Color.WHITE)
+        b.add_theme_font_size_override("font_size", 28)
+        b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+        b.offset_left = 12
+        b.offset_right = 76
+        b.offset_top = it[1]
+        b.offset_bottom = it[1] + 64
+        b.custom_minimum_size = Vector2(64, 64)
+        var sig: Signal = it[2]
+        b.pressed.connect(func() -> void: sig.emit())
+        _root.add_child(b)
+    weekly_button = _btn("", Color("#e8584f"), Color.WHITE)
+    weekly_button.add_theme_font_size_override("font_size", 13)
+    weekly_button.position = Vector2(10, 276)   # dưới nút Thú cưng, không đè lên nhau
+    weekly_button.size = Vector2(96, 56)
+    weekly_button.custom_minimum_size = Vector2(96, 56)
+    weekly_button.visible = false
+    weekly_button.pressed.connect(func() -> void: weekly_pressed.emit())
+    _root.add_child(weekly_button)
 
     # búa % trên công trình
     _hammer = _btn("🔨 0%", Color("#fff8e6"), Color("#3b2a14"))
@@ -467,7 +505,7 @@ func _open_dialog() -> void:
     _dlg_bar_lbl.text = "%d/5 → Rương" % done
     _dlg_btn.text = "Bắt đầu  ·  %d xu" % int(t["cost"])
     var enough: bool = _game == null or int(_game.get("coins")) >= int(t["cost"])
-    _dlg_msg.text = "" if enough else "Chưa đủ xu rồi mẹ ơi. Bấm NẤU ĂN để kiếm thêm nha!"
+    _dlg_msg.text = "" if enough else Vai.t("Chưa đủ xu rồi mẹ ơi. Bấm NẤU ĂN để kiếm thêm nha!")
     _dlg.visible = true
 
 
@@ -477,7 +515,7 @@ func _do_build() -> void:
     var t: Dictionary = AREAS[area]["tasks"][done]
     var cost: int = int(t["cost"])
     if not bool(_game.call("spend_coins", cost)):
-        _dlg_msg.text = "Chưa đủ xu rồi mẹ ơi. Bấm NẤU ĂN để kiếm thêm nha!"
+        _dlg_msg.text = Vai.t("Chưa đủ xu rồi mẹ ơi. Bấm NẤU ĂN để kiếm thêm nha!")
         var tw := create_tween()
         tw.tween_property(_dlg_btn, "modulate", Color(1, 0.5, 0.5), 0.1)
         tw.tween_property(_dlg_btn, "modulate", Color.WHITE, 0.2)
@@ -695,10 +733,13 @@ class TownScene extends Control:
 
     ## Đưa camera về lô đất của khu đang xây.
     func center_on_area() -> void:
+        center_on_plot(area)
+
+    func center_on_plot(i: int) -> void:
         if preview or size.x <= 0.0:
             return
         _layout()
-        var pp: Vector2 = PLOT_POS[clampi(area, 0, PLOT_POS.size() - 1)]
+        var pp: Vector2 = PLOT_POS[clampi(i, 0, PLOT_POS.size() - 1)]
         pan = -Vector2((pp.x - pp.y) * _s, (pp.x + pp.y) * _s * 0.5)
         _clamp_pan()
 

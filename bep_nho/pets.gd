@@ -4,6 +4,8 @@ extends Control
 ## Lưu trong save qua town.get_state()["pet"] = {"sel": id, "xp": {id: xp}} (server chấp nhận khóa thêm trong "build").
 ##
 ## ===== DỮ LIỆU PET (thêm pet mới: thêm 1 dòng + 4 ảnh assets/pets/<id>_ngoi|di|ngu|vay.png) =====
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
+
 const PET_DATA := [
     {"id": "meo_tam", "name": "Mi Mi", "kind": "Mèo tam thể", "unlock": 1},
     {"id": "meo_den", "name": "Mì", "kind": "Mèo đen", "unlock": 3},
@@ -202,7 +204,7 @@ func _on_pet_tapped() -> void:
     _set_state("vay", 1.8)
     var nm := pet_name(selected)
     var lines := ["Nhi Anh xoa đầu %s 💗", "%s dụi đầu vào chân Nhi Anh 💕", "Nhi Anh ôm %s một cái thật chặt 🥰", "%s vẫy chào mẹ nè 👋"]
-    message.emit(lines[_rng.randi() % lines.size()] % nm)
+    message.emit(Vai.t(lines[_rng.randi() % lines.size()]) % nm)
     for i in 3:
         var h := Label.new()
         h.text = "💗"

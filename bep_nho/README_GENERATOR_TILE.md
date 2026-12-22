@@ -1,5 +1,7 @@
 # Máy tạo nguyên liệu trên bàn (generator_tile.gd) — acc3 làm, Codex gắn vào main.gd
 
+**22/12 (chủ): máy KHÔNG giới hạn lượt, không nghỉ** (UNLIMITED = true trong generator_tile.gd). Đoạn nói về 8 lượt / 90 giây bên dưới là luật cũ, chỉ chạy khi đổi về false.
+
 Máy chiếm 1 ô bàn. Chạm máy → món cấp 1 (12% ra cấp 2) của chuỗi máy rơi vào **ô trống gần nhất**, tốn 1 năng lượng.
 Mỗi máy 8 lượt, hết thì nghỉ 90 giây (tính theo giờ thật, tắt game vẫn hồi). Máy mở dần theo cấp bếp:
 cấp 1: góc trên trái (Rau củ + Bánh mì), góc trên phải (Trứng); cấp 2: góc dưới trái (Cà chua);

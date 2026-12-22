@@ -12,6 +12,7 @@ const REST_REMINDER_CONFIG := {
     "snooze_minutes": 3.0,   # nút "Nhắc lại sau"
     "enabled": true,
 }
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 const LINE := "Mẹ buồn ngủ chưa ? Mẹ đi ngủ nha, ngủ sớm đẹp da"
 ## Ảnh bé: ưu tiên ảnh đã tách nền trong suốt (đặt file này vào là tự dùng), không có thì dùng ảnh cắt tạm từ intro.
 const IMG_CUTOUT := "res://assets/characters/nhi_anh.png"
@@ -124,12 +125,12 @@ func _build() -> Control:
     panel.add_child(box)
 
     # bé Nhi Anh + tay vẫy + tim bay
-    var sleep_scene := ResourceLoader.exists(IMG_SLEEP)
+    var sleep_scene := ResourceLoader.exists(IMG_SLEEP) and not Vai.con_trai()   # tranh ngủ là bé gái
     var stage := Control.new()
     var inner_w := panel.custom_minimum_size.x - 36.0
     stage.custom_minimum_size = Vector2(0, minf(inner_w * 430.0 / 512.0, 330.0) if sleep_scene else 190.0)
     box.add_child(stage)
-    var path := IMG_SLEEP if sleep_scene else (IMG_CUTOUT if ResourceLoader.exists(IMG_CUTOUT) else IMG_FALLBACK)
+    var path := IMG_SLEEP if sleep_scene else Vai.anh_be() if Vai.con_trai() else (IMG_CUTOUT if ResourceLoader.exists(IMG_CUTOUT) else IMG_FALLBACK)
     var girl := TextureRect.new()
     girl.texture = load(path) if ResourceLoader.exists(path) else null
     girl.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -137,7 +138,7 @@ func _build() -> Control:
     girl.size = Vector2(170, 190)
     stage.add_child(girl)
     var hand := Label.new()
-    hand.text = "💤" if sleep_scene else "👋"
+    hand.text = "💤" if sleep_scene or Vai.con_trai() else "👋"
     hand.add_theme_font_size_override("font_size", 40)
     stage.add_child(hand)
     var hearts: Array = []
@@ -200,7 +201,7 @@ func _build() -> Control:
     bubble.add_theme_stylebox_override("panel", bs)
     box.add_child(bubble)
     var say := Label.new()
-    say.text = LINE
+    say.text = Vai.t(LINE)
     say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     say.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     say.add_theme_font_size_override("font_size", 19)

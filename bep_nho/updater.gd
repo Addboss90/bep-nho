@@ -9,9 +9,11 @@ signal closed
 ## file tải về không khớp mã kiểm tra (thường do máy chủ vừa lên bản mới hơn) -> main hỏi lại manifest
 signal stale
 
+const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 const APK_PATH := "user://update.apk"
 ## 22/12: dự phòng chắc ăn khi Android không mở được trình cài từ trong game -> tải APK qua trình duyệt từ GitHub
 const GITHUB_APK := "https://github.com/Addboss90/bep-nho/releases/download/v%s/BepNho-%s.apk"
+const GITHUB_APK_BAN_BE := Vai.WEB_BAN_BE + "/download/v%s/BepNhoBanBe-%s.apk"
 var _ver := ""
 var _btn_web: Button
 
@@ -191,10 +193,10 @@ func _on_main() -> void:
 
 func _open_web() -> void:
 	if _ver.is_empty():
-		OS.shell_open("https://github.com/Addboss90/bep-nho/releases/latest")
+		OS.shell_open(Vai.WEB_BAN_BE + "/latest" if Vai.ban_be() else "https://github.com/Addboss90/bep-nho/releases/latest")
 	else:
-		OS.shell_open(GITHUB_APK % [_ver, _ver])
-	_info.text = "Đã mở trình duyệt. Tải xong, bấm vào file BepNho-%s.apk ở thông báo để cài (dữ liệu chơi vẫn giữ nguyên)." % _ver
+		OS.shell_open((GITHUB_APK_BAN_BE if Vai.ban_be() else GITHUB_APK) % [_ver, _ver])
+	_info.text = "Đã mở trình duyệt. Tải xong, bấm vào file %s-%s.apk ở thông báo để cài (dữ liệu chơi vẫn giữ nguyên)." % ["BepNhoBanBe" if Vai.ban_be() else "BepNho", _ver]
 
 
 func _on_close() -> void:
