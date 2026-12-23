@@ -77,6 +77,21 @@ func _draw() -> void:
     for i in n:
         if int(fog[i]) == 1:
             _dome(_cell_rect(i), i == int(game.get("_glass_confirm")))
+    # 2-a 23/12: dấu tích xanh trên món khách đang cần
+    var khach: Variant = game.get("orders")
+    if khach == null:
+        return
+    for i in n:
+        if int(fog[i]) != 0:
+            continue
+        for k in 3:
+            if khach._matches(k, i):
+                var o := _cell_rect(i)
+                var t := o.position + Vector2(o.size.x - 11, 11)
+                draw_circle(t, 10, Color.WHITE)
+                draw_circle(t, 8.5, Color("#3fae3a"))
+                draw_polyline(PackedVector2Array([t + Vector2(-4, 0), t + Vector2(-1, 3.5), t + Vector2(4.5, -3.5)]), Color.WHITE, 2.4, true)
+                break
 
 
 ## Thùng giấy nhìn chéo từ trên: mặt trên sáng + mặt trước + cạnh phải tối, băng keo, nắp gập.

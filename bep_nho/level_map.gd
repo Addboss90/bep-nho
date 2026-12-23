@@ -46,7 +46,7 @@ func _init() -> void:
     _title = _label("", 14, Color("#ffe4a3"))
     _title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     top.add_child(_title)
-    _next = _label("", 12, Color("#b9c6d3"))
+    _next = _label("", 14, Color("#e6edf4"))
     top.add_child(_next)
     _bar = ProgressBar.new()
     _bar.show_percentage = false

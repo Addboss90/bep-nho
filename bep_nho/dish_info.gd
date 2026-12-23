@@ -106,10 +106,12 @@ func open(kind: int, tier: int, customer: String) -> void:
     _box.add_child(row)
     _picture(row, Chains.icon(kind, 1), 44)
     var nl := Label.new()
-    nl.text = "Cần %d %s" % [need, first]
+    nl.text = "Cần %d %s" % [need, first] if tier > 1 else first
     nl.add_theme_font_size_override("font_size", 19)
     nl.add_theme_color_override("font_color", Color("#c2571a"))
     row.add_child(nl)
+
+    _recipe_row(kind, tier)
 
     var names := []
     for k in machine_kinds(kind):
@@ -151,6 +153,42 @@ func open(kind: int, tier: int, customer: String) -> void:
     _root.visible = true
 
 
+## Hàng "Nấu món này cần thêm": từng nguyên liệu của công thức, có rồi thì viền xanh, thiếu thì viền đỏ.
+func _recipe_row(kind: int, tier: int) -> void:
+    var list: Array = Chains.needs(kind, tier)
+    if list.is_empty():
+        return
+    var thieu: Array = _game.recipe_plan(kind, tier)["thieu"]
+    _text("Công thức: 2 %s + " % Chains.name_of(kind, tier - 1) + Chains.names_of(list), 15, Color("#c2571a"))
+    var row := HBoxContainer.new()
+    row.alignment = BoxContainer.ALIGNMENT_CENTER
+    row.add_theme_constant_override("separation", 6)
+    _box.add_child(row)
+    for n in list:
+        var du: bool = not (n in thieu)
+        var p := PanelContainer.new()
+        p.custom_minimum_size = Vector2(96, 0)
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = Color("#e3f6da") if du else Color("#fde4dc")
+        sb.border_color = Color("#3fae3a") if du else Color("#e0533d")
+        sb.set_border_width_all(2)
+        sb.set_corner_radius_all(10)
+        sb.set_content_margin_all(4)
+        p.add_theme_stylebox_override("panel", sb)
+        row.add_child(p)
+        var v := VBoxContainer.new()
+        v.add_theme_constant_override("separation", 0)
+        p.add_child(v)
+        _picture(v, Chains.icon(int(n[0]), int(n[1])), 44)
+        for d in [[Chains.name_of(int(n[0]), int(n[1])), INK], ["Có rồi" if du else "Còn thiếu", Color("#2f8a3a") if du else Color("#c2321a")]]:
+            var l := Label.new()
+            l.text = d[0]
+            l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+            l.add_theme_font_size_override("font_size", 13)
+            l.add_theme_color_override("font_color", d[1])
+            v.add_child(l)
+
+
 func _step(kind: int, tier: int, is_goal: bool, have: int) -> Control:
     var p := PanelContainer.new()
     p.custom_minimum_size = Vector2(76, 0)
@@ -173,6 +211,19 @@ func _step(kind: int, tier: int, is_goal: bool, have: int) -> Control:
     l.add_theme_font_size_override("font_size", 12)
     l.add_theme_color_override("font_color", INK)
     v.add_child(l)
+    var them: Array = Chains.needs(kind, tier)
+    if not them.is_empty():   # nguyên liệu bỏ thêm khi ghép ra món này
+        var hr := HBoxContainer.new()
+        hr.alignment = BoxContainer.ALIGNMENT_CENTER
+        hr.add_theme_constant_override("separation", 0)
+        v.add_child(hr)
+        var plus := Label.new()
+        plus.text = "+"
+        plus.add_theme_font_size_override("font_size", 14)
+        plus.add_theme_color_override("font_color", Color("#c2571a"))
+        hr.add_child(plus)
+        for m in them:
+            _picture(hr, Chains.icon(int(m[0]), int(m[1])), 20)
     if have > 0:
         var n := Label.new()
         n.text = "có %d" % have

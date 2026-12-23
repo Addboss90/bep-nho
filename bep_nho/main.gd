@@ -16,7 +16,7 @@ const ENERGY_REGEN_SECONDS := 30.0
 const ORDERS_PER_LEVEL := 4
 const LOI_DONG_BO := "Chưa đồng bộ được với máy chủ; tiến trình vẫn lưu trên máy."
 const Nut3D := preload("res://nut3d.gd")   # nút có hình 3D
-const CURRENT_VERSION_CODE := 44
+const CURRENT_VERSION_CODE := 48
 const COIN_CAP := 2_000_000_000
 const CLIENT_ID_PATH := "user://bep_nho_client_id.txt"
 const FOOD_NAMES := ["Rau củ", "Bánh mì", "Trứng", "Cà chua", "Sữa & phô mai", "Bánh ngọt", "Món đặc biệt", "Cơm tấm", "Bún & hải sản", "Chè & trà sữa", "Bánh quê"]
@@ -31,12 +31,16 @@ var kitchen_level := 1
 var orders_on_level := 0
 var order_tier := 3
 var energy_progress := 0.0
+var _o_cu: Array = []             # trạng thái đã vẽ của từng ô (_refresh)
+var _o_sang: StyleBoxFlat = null  # 2 nền ô caro dùng chung
+var _o_toi: StyleBoxFlat = null
 var last_energy_time := 0
 var selected := -1
 var rng := RandomNumberGenerator.new()
 var cells: Array[Button] = []
 var energy_label: Label
 var coin_label: Label
+var hu: CanvasLayer           # hiệu ứng giao / ghép món (hieu_ung.gd)
 var status_label: Label
 var serve_button: Button
 var update_button: Button
@@ -45,6 +49,8 @@ var fx: CanvasLayer
 var network_service: Node
 var gens: Node
 var orders: PanelContainer
+const ViecKe := preload("res://viec_ke.gd")
+var nhan_doi: Button           # nút máy x1 / x2 / x4 (nhan_doi.gd)
 var trash: PanelContainer
 var chest: CanvasLayer
 var level_bar: PanelContainer
@@ -83,6 +89,7 @@ var storage_button: Button
 var storage_ui: CanvasLayer
 const STORAGE_SLOTS := 12
 const STACK_HINT_PATH := "user://bep_nho_stack_hint_done"
+const RECIPE_HINT_PATH := "user://bep_nho_recipe_hint_done"
 var wheel: CanvasLayer
 var settings: CanvasLayer
 var dish_info: CanvasLayer   # chạm khách -> món cần nguyên liệu gì
@@ -91,6 +98,8 @@ var book: CanvasLayer        # sổ món
 var weekly: CanvasLayer      # thử thách tuần (weekly_quest.gd, có file mới bật)
 var guests: CanvasLayer      # khách quen: chuyện + quà lưu niệm
 var party: CanvasLayer       # đơn đặt tiệc mỗi ngày
+var event: CanvasLayer       # sự kiện lễ (su_kien.gd)
+var hop_com: CanvasLayer     # hộp cơm để dành khi đi vắng (hop_com.gd)
 var decor: CanvasLayer       # trang trí sân quán
 var album: CanvasLayer       # album gia đình
 var inside: CanvasLayer      # bên trong công trình đã xây xong
@@ -98,7 +107,7 @@ var canh: CanvasLayer        # hoạt ảnh chuyển khu
 var party_button: Button
 var found: Array = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # cấp món cao nhất từng có của mỗi chuỗi (sổ món)
 const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
-const VERSION_NAME := "0.9.2"
+const VERSION_NAME := "0.9.6"
 var gems := 0
 var spin_next := 0
 var found_seen := -1   # số món trong sổ lúc xem lần cuối (chấm đỏ nút Sổ món)
@@ -115,6 +124,7 @@ var _tick_accum := 0.0
 
 func _ready() -> void:
     get_tree().set_auto_accept_quit(false)
+    get_tree().set_quit_on_go_back(false)   # Godot mặc định TỰ TẮT game khi vuốt mép / bấm Back, bỏ qua _notification bên dưới -> giống bị văng
     rng.randomize()
     intro = preload("res://intro_loading.gd").new()   # màn mở đầu + loading (che mọi thứ, layer 100)
     add_child(intro)
@@ -133,8 +143,12 @@ func _ready() -> void:
     _build_ui()
     fx = preload("res://drag_fx.gd").new()
     add_child(fx)
+    hu = preload("res://hieu_ung.gd").new()
+    add_child(hu)
+    hu.setup(self)
     sfx = preload("res://sfx.gd").new()
     add_child(sfx)
+    add_child(preload("res://tiet_kiem.gd").new())   # 3-b
     music = preload("res://music.gd").new()
     add_child(music)
     updater = preload("res://updater.gd").new()
@@ -232,6 +246,10 @@ func _setup_090() -> void:
     add_child(decor)
     decor.setup(self)
     town.attach_yard(decor.san, guests.gifts)
+    event = preload("res://su_kien.gd").new()
+    add_child(event)
+    event.setup(self)
+    decor.san.cay = event.cay
     album = preload("res://album.gd").new()
     add_child(album)
     album.setup(_album_stats)
@@ -244,10 +262,20 @@ func _setup_090() -> void:
     inside.leave_pressed.connect(_leave_inside)
     inside.changed.connect(_save_game)
     inside.rewarded.connect(_on_inside_reward)
+    hop_com = preload("res://hop_com.gd").new()
+    add_child(hop_com)
+    hop_com.setup(self)
+    hop_com.rewarded.connect(_on_hop_com)
     for it in _extra_modules():
         if _pending_state.has(it[0]):
             it[1].set_state(_pending_state[it[0]])
     party.roll()
+    event.rewarded.connect(_on_event_reward)
+    event.cooked.connect(_on_event_cooked)
+    event.changed.connect(func() -> void:
+        _update_dots()
+        _save_game())
+    event.roll()
     guests.unlocked.connect(_on_story)
     guests.read_changed.connect(func() -> void:
         _update_dots()
@@ -264,7 +292,7 @@ func _setup_090() -> void:
     _update_dots()
 
 func _extra_modules() -> Array:
-    return [["guests", guests], ["party", party], ["decor", decor], ["album", album], ["inside", inside]]
+    return [["guests", guests], ["party", party], ["event", event], ["decor", decor], ["album", album], ["inside", inside], ["hopcom", hop_com]]
 
 func _album_stats() -> Dictionary:
     return {"served": served, "area": town.area, "story": guests.total_stories(), "party": party.count, "decor": decor.total_owned()}
@@ -276,6 +304,8 @@ func _open_extra(id: String) -> void:
         "tiec":
             party.open()
             _save_game()   # tiệc vừa nhận phải được ghi lại
+        "sukien":
+            event.open()
         "trangtri":
             decor.open()
         "album":
@@ -295,6 +325,8 @@ func _update_dots() -> void:
     town.set_dot("so", mon > found_seen)
     town.set_dot("khach", guests.has_new())
     town.set_dot("tiec", ready)
+    if event != null:
+        town.show_event(event.ten() if kitchen_level >= event.CAP_MO else "", event.has_ready())
     town.set_dot("album", album.has_new())
     party_button.visible = party.unlocked()
     party_button.text = "🎉✓" if ready else "🎉"
@@ -305,6 +337,32 @@ func _on_inside_reward(energy_add: int, coins_add: int) -> void:
     sfx.play("coin")
     _refresh()
     _save_game()
+
+func _on_event_reward(energy_add: int, coins_add: int, gems_add: int) -> void:
+    energy = mini(energy + energy_add, ENERGY_CAP)
+    _add_coins(coins_add)
+    gems = clampi(gems + gems_add, 0, COIN_CAP)
+    sfx.play("gift")
+    decor.san.queue_redraw()
+    _refresh()
+    _save_game()
+
+func _on_hop_com(energy_add: int, coins_add: int, mon: Array) -> void:
+    energy = mini(energy + energy_add, ENERGY_CAP)
+    _add_coins(coins_add)
+    if mon.size() == 2:
+        if reward_stack.size() < 64:
+            reward_stack.append(mon)
+        else:
+            _add_coins(Chains.sell_value(int(mon[0]), int(mon[1])))
+    sfx.play("gift")
+    _refresh()
+    _save_game()
+    town.refresh()
+
+func _on_event_cooked(ten: String) -> void:
+    _ensure_generators()
+    status_label.text = "Nấu xong %s! +%d ⭐" % [ten, event.SAO_MON]
 
 func _on_story(who: int, stage: int) -> void:
     gems = clampi(gems + int(guests.GEMS[stage - 1]), 0, COIN_CAP)
@@ -365,7 +423,7 @@ func order_value(kind: int, tier: int) -> int:
 
 func _tut_targets() -> Dictionary:
     return {"cook": town.cook_button, "spawn": cells[gens.generator_cells()[0]] if not gens.generator_cells().is_empty() else cells[0],
-            "merge": _tut_merge_target, "deliver": _tut_deliver_target, "home": home_button, "build": town.task_button}
+            "merge": _tut_merge_target, "deliver": _tut_deliver_target, "home": home_button, "build": town.task_button, "tranh": [orders]}
 
 ## Hướng dẫn: tay kéo đúng 2 món giống nhau đang có trên bàn (không có thì chỉ vào máy để tạo thêm).
 func _tut_merge_target() -> Variant:
@@ -408,7 +466,6 @@ func spin_result(kind: String, amount: int, paid: bool) -> void:
             _add_coins(amount)
         "gems":
             gems = clampi(gems + amount, 0, COIN_CAP)
-    sfx.play("gift")
     _refresh()
     _save_game()
 
@@ -567,6 +624,9 @@ func _item_info(index: int) -> String:
     var nxt: Dictionary = Chains.next_item(kind, tier)
     if int(nxt.get("tier", 0)) > tier:
         s += " · ghép 2 cái ra %s (Cấp %d)" % [Chains.name_of(kind, int(nxt["tier"])), int(nxt["tier"])]
+        var can: Array = Chains.needs(kind, int(nxt["tier"]))
+        if not can.is_empty():
+            s += " · thêm %s" % Chains.names_of(can)
     else:
         s += " · cấp cao nhất!"
     return s
@@ -650,7 +710,7 @@ func _notification(what: int) -> void:
     if what == NOTIFICATION_WM_GO_BACK_REQUEST and canh != null and canh.dang_chay():
         return   # đang chuyển khu: bỏ qua nút Back
     if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-        for o in [dish_info, weekly, book, area_map, guests, party, decor, album, inside]:   # Back đóng bảng đang mở trước, không thoát game
+        for o in [dish_info, weekly, book, area_map, guests, party, event, decor, album, inside, hop_com]:   # Back đóng bảng đang mở trước, không thoát game
             if o != null and o.is_open():
                 if o == inside:
                     _leave_inside()
@@ -674,6 +734,8 @@ func _notification(what: int) -> void:
             get_tree().quit()
     elif what == NOTIFICATION_APPLICATION_RESUMED:
         _apply_offline_energy()
+        if hop_com != null:
+            hop_com.tro_lai()
         if network_service != null and updater != null and not updater.get("_busy") and Time.get_ticks_msec() - _last_update_check > 30000:
             _last_update_check = Time.get_ticks_msec()
             network_service.check_update(CURRENT_VERSION_CODE)
@@ -738,7 +800,8 @@ func _on_update_button_pressed() -> void:
 func _on_update_available(version_code: int, version_name: String, apk_url: String, notes: String) -> void:
     update_apk_url = apk_url
     update_version_name = version_name
-    update_button.text = "CẬP NHẬT " + version_name
+    update_button.text = "CẬP NHẬT"
+    update_button.visible = true
     update_button.disabled = false
     status_label.text = "Có bản mới %s (mã %d). %s" % [version_name, version_code, notes]
     if town != null:
@@ -881,7 +944,8 @@ func _process(delta: float) -> void:
             mc.pivot_offset = mc.size * 0.5
             var live: bool = gens.charges(gc) > 0
             var k := sin(_mach_t * 3.2 + gc) * 0.035 if live else 0.0
-            mc.scale = Vector2(1.0 + k, 1.0 - k)
+            mc.offset_transform_enabled = true   # 3-b: KHONG dung scale, o nam trong luoi nen moi khung ca man phai xep lai
+            mc.offset_transform_scale = Vector2(1.0 + k, 1.0 - k)
             # quầng sáng vàng tỏa quanh máy còn lượt, sáng lên tắt xuống (như game gốc)
             var halo := mc.get_node_or_null("Halo") as Panel
             if halo == null:
@@ -961,17 +1025,12 @@ func _build_ui() -> void:
     top.add_child(left)
     top.add_child(gap)
     top.add_child(right)
-    home_button = _button("◀ NHÀ HÀNG", Color("#f5a524"), Color("#3b2005"))
-    home_button.custom_minimum_size = Vector2(128, 42)
-    home_button.add_theme_font_size_override("font_size", 14)
-    home_button.pressed.connect(_on_home_pressed)
-    left.add_child(home_button)
-    energy_label = _label("⚡ 12", 14, Color("#fff4dc"))
-    coin_label = _label("0 xu", 14, Color("#fff4dc"))
+    energy_label = _label("⚡ 12", 19, Color("#fff4dc"))
+    coin_label = _label("0 xu", 19, Color("#fff4dc"))
     for label in [energy_label, coin_label]:
         label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-        label.custom_minimum_size.y = 29
+        label.custom_minimum_size.y = 52
         label.add_theme_stylebox_override("normal", _panel(Color(0.12, 0.08, 0.05, 0.78), 10))
         left.add_child(label)
     stack_button = _button("", Color("#ffd23f"), Color("#5a3410"))
@@ -1018,6 +1077,7 @@ func _build_ui() -> void:
     orders.set_kinds(Chains.unlocked_kinds(kitchen_level), Callable(Chains, "name_of"))   # TRƯỚC setup: đơn đầu chỉ đòi chuỗi đã mở
     orders.setup(self, FOOD_NAMES, Callable(self, "_food_texture_at"))
     orders.order_delivered.connect(_on_order_delivered)
+    orders.doi_khach.connect(func() -> void: _save_game())
 
     var board_card := PanelContainer.new()
     board_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1055,7 +1115,7 @@ func _build_ui() -> void:
         grid.add_child(cell)
         cells.append(cell)
 
-    info_label = _label("Chạm MÁY ⚙ để lấy nguyên liệu · Kéo 2 món giống nhau để ghép · Kéo món vào khách để giao", 13, Color("#fff4dc"))
+    info_label = _label("Chạm máy ⚙ lấy món · Kéo 2 món giống nhau để ghép\nMón có dấu ✓ là khách đang cần, bấm thẻ khách để giao", 14, Color("#fff4dc"))
     _chu_noi(info_label)
     info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1069,6 +1129,7 @@ func _build_ui() -> void:
     trash.setup(self)
     trash.item_sold.connect(_on_item_sold)
     trash.gui_input.connect(_on_trash_tapped)
+    trash.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     bottom.add_child(trash)
     serve_button = _button("GIAO MÓN ĐANG CHỌN", Color("#536e85"), Color("#fff4dc"))
     serve_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1082,18 +1143,25 @@ func _build_ui() -> void:
     storage_button.set_drag_forwarding(Callable(), Callable(self, "_storage_can_drop"), Callable(self, "_storage_drop"))
     bottom.add_child(storage_button)
     bottom.move_child(storage_button, 0)
+    nhan_doi = preload("res://nhan_doi.gd").new()
+    nhan_doi.setup(self)
+    bottom.add_child(nhan_doi)
+    bottom.move_child(nhan_doi, 1)
+    gens.nhan_doi = nhan_doi
     var hammer := _button("NHÀ HÀNG", Color("#2fb3c0"), Color.WHITE)
     hammer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     Nut3D.lap_khung(hammer, preload("res://assets/nut/nhahang.png"), Color("#2fb3c0"), Color.WHITE)
     hammer.pressed.connect(_on_home_pressed)
     bottom.add_child(hammer)
+    home_button = hammer   # chỉ còn 1 nút về nhà hàng; hướng dẫn cũng trỏ vào đây
     update_button = _button("CẬP NHẬT", Color("#426d80"), Color("#fff4dc"))
     update_button.custom_minimum_size.x = 92
     Nut3D.lap_khung(update_button, preload("res://assets/nut/capnhat.png"), Color("#4a86c8"), Color.WHITE)
     update_button.pressed.connect(_on_update_button_pressed)
     bottom.add_child(update_button)
+    update_button.visible = false   # chỉ hiện khi có bản mới (_on_update_available)
 
-    status_label = _label("Chơi offline · Tiến trình tự lưu trên máy", 13, Color("#fff4dc"))
+    status_label = _label("Chơi offline · Tiến trình tự lưu trên máy", 14, Color("#fff4dc"))
     _chu_noi(status_label)
     status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1135,7 +1203,10 @@ func _panel(color: Color, radius: int) -> StyleBoxFlat:
 
 func _refresh() -> void:
     energy_label.text = "⚡ %d" % energy
-    coin_label.text = "%d xu" % coins
+    if hu != null:
+        hu.xu()
+    else:
+        coin_label.text = "%d xu" % coins
     _update_energy_label()
     if stack_button != null:
         stack_button.text = ("THƯỞNG x%d" % reward_stack.size()) if not reward_stack.is_empty() else "Chưa có thưởng"
@@ -1149,7 +1220,14 @@ func _refresh() -> void:
         town.refresh()
     _note_found()
     _update_dots()
+    if nhan_doi != null:
+        nhan_doi.cap_nhat()
+    if info_label != null and selected < 0 and tut != null and not tut.is_active():
+        var ke: String = ViecKe.chu(self)
+        if ke != "" and ke != info_label.text:
+            info_label.text = ke   # việc kế tiếp (viec_ke.gd)
     level_bar.set_progress(kitchen_level, orders_on_level, ORDERS_PER_LEVEL)
+    Chains.level = kitchen_level   # công thức chỉ đòi nguyên liệu của chuỗi đã mở
     orders.set_max_tier(order_tier)
     orders.set_kinds(Chains.unlocked_kinds(kitchen_level), Callable(Chains, "name_of"))
     orders.update_ready()
@@ -1158,9 +1236,21 @@ func _refresh() -> void:
     var isz := 36
     if cells[0].size.x > 10:
         isz = int(cells[0].size.x * 0.86)
+    if _o_sang == null:
+        _o_sang = _panel(Color(1.0, 0.98, 0.94, 0.9), 0)
+        _o_toi = _panel(Color(0.96, 0.9, 0.8, 0.9), 0)
+    if _o_cu.size() != CELL_COUNT:
+        _o_cu.resize(CELL_COUNT)
     for index in CELL_COUNT:
         var cell := cells[index]
-        var checker := _panel(Color(1.0, 0.98, 0.94, 0.9) if (index % COLUMNS + int(float(index) / COLUMNS)) % 2 == 0 else Color(0.96, 0.9, 0.8, 0.9), 0)
+        # 23/12 (2-b): ô nào không đổi thì khỏi vẽ lại, bấm nhanh không khựng (trước: cả 49 ô mỗi lần bấm)
+        var may: bool = gens.is_generator(index)
+        var moi: Array = [board[index], board_kinds[index], fog[index] if index < fog.size() else 0, index == selected, isz,
+                gens.charges(index) if may else -1, gens.seconds_left(index) if may else -1]
+        if _o_cu[index] == moi:
+            continue
+        _o_cu[index] = moi
+        var checker := _o_sang if (index % COLUMNS + int(float(index) / COLUMNS)) % 2 == 0 else _o_toi
         cell.remove_theme_stylebox_override("hover")
         cell.remove_theme_color_override("icon_normal_color")
         cell.remove_theme_color_override("icon_hover_color")
@@ -1285,6 +1375,27 @@ func _bounce_machine(c: Control) -> void:
         t2.tween_property(d, "modulate:a", 0.0, 0.35)
         t2.chain().tween_callback(d.queue_free)
 
+## Nguyên liệu của công thức bay vào món đang nấu, nhỏ dần rồi mất.
+func _tha_vao_noi(from: Control, to: Control, tex: Texture2D) -> void:
+    var fly := TextureRect.new()
+    fly.texture = tex
+    fly.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    fly.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    fly.size = to.size * 0.8
+    fly.pivot_offset = fly.size * 0.5
+    fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    fly.z_index = 51
+    add_child(fly)
+    var a := from.global_position + from.size * 0.5 - fly.size * 0.5
+    var b := to.global_position + to.size * 0.5 - fly.size * 0.5
+    var len_ngang := Vector2(0, -maxf(50.0, a.distance_to(b) * 0.3))
+    fly.global_position = a
+    var tw := fly.create_tween()
+    tw.tween_method(func(t: float) -> void:
+        fly.global_position = a.lerp(b, t) + len_ngang * sin(PI * t)
+        fly.scale = Vector2.ONE * lerpf(1.0, 0.35, t), 0.0, 1.0, 0.42).set_trans(Tween.TRANS_SINE)
+    tw.tween_callback(fly.queue_free)
+
 ## Món bay theo đường vòng cung từ máy ra ô trống, phóng to dần, chạm ô thì nảy (ô đích ẩn món tới khi món đáp).
 func _fly_item(from: Control, to: Control, tex: Texture2D) -> void:
     var sz := to.size * 0.8
@@ -1312,13 +1423,23 @@ func _fly_item(from: Control, to: Control, tex: Texture2D) -> void:
         fx.spawn_pop(to, tex)
         fly.queue_free())
 
+## Máy x2 / x4 bỏ qua vài lần ghép: trả đủ xu, năng lượng và việc tuần của những lần ghép đó.
+func _bu_nhan_doi(b: Dictionary) -> void:
+    if energy < MAX_ENERGY:
+        energy = mini(MAX_ENERGY, energy + int(b["nl"]))
+    _add_coins(int(b["xu"]))
+    _week("merge", int(b["ghep"]))
+    _week("coin", int(b["xu"]))
+
 func _tap_generator(index: int) -> void:
     var r: Dictionary = gens.tap(index, board, energy)
     if r.ok:
         board[r.slot] = r.tier
         board_kinds[r.slot] = r.kind
         energy -= r.energy_cost
-        _week("spawn")
+        _week("spawn", r.energy_cost)   # máy x2 / x4 tính đủ 2 / 4 nguyên liệu
+        if r.energy_cost > 1:
+            _bu_nhan_doi(r.bu)
         selected = -1
         _refresh()
         _save_game()
@@ -1405,20 +1526,101 @@ func _cell_drop_data(_position: Vector2, data: Variant, destination: int) -> voi
 ## Ghép / đổi chỗ / di chuyển kèm hiệu ứng + âm thanh (dùng chung cho kéo thả và chạm 2 ô).
 func _do_move(source: int, destination: int) -> void:
     var merge := _can_merge(source, destination)
+    var bay := []   # nguyên liệu bay vào nồi: [ô (hoặc nút kho), hình]
+    if merge and not gens.is_generator(source) and not is_locked(source):
+        var kq: Dictionary = Chains.next_item(board_kinds[destination], board[destination])
+        var ct := recipe_plan(int(kq["kind"]), int(kq["tier"]), [source, destination])
+        if not ct["thieu"].is_empty():
+            _bao_thieu(int(kq["kind"]), int(kq["tier"]), ct["thieu"], destination)
+            return
+        for c in ct["ban"]:
+            bay.append([cells[c], _cell_texture(c)])
+        for i in ct["kho"]:
+            bay.append([storage_button, Chains.icon(int(storage[i][0]), int(storage[i][1]))])
     var was_empty := board[destination] == 0
     var tex_moved := _cell_texture(source)
     var tex_other := _cell_texture(destination)
     _move_or_merge(source, destination)
     if merge:
-        fx.merge_pop(cells[destination], _cell_texture(destination))
-        sfx.play("merge")
+        for b in bay:
+            if b[0] != null:
+                _tha_vao_noi(b[0], cells[destination], b[1])
+        hu.ghep(destination)
+        sfx.play("merge", board[destination])
         tut.notify("merge")
+        _nhac_cong_thuc(destination)
     elif was_empty:
         fx.move(cells[source], cells[destination], tex_moved)
         sfx.play("drop")
     else:
         fx.swap(cells[source], cells[destination], tex_moved, tex_other)
         sfx.play("drop")
+
+## Tìm nguyên liệu cho công thức món (kind, tier): lấy trên bàn trước, thiếu mới lấy trong kho.
+## Trả {"ban": [ô...], "kho": [chỉ số kho...], "thieu": [[chuỗi, cấp]...]}. tru = các ô không được lấy (2 món đang ghép).
+func recipe_plan(kind: int, tier: int, tru: Array = []) -> Dictionary:
+    return tim_nguyen_lieu(Chains.needs(kind, tier), tru)
+
+func tim_nguyen_lieu(can: Array, tru: Array = []) -> Dictionary:
+    var ban := []
+    var kho := []
+    var thieu := []
+    for n in can:
+        var o := -1
+        for c in CELL_COUNT:
+            if board[c] == int(n[1]) and board_kinds[c] == int(n[0]) and not (c in tru) and not (c in ban) and not is_locked(c) and not gens.is_generator(c):
+                o = c
+                break
+        if o >= 0:
+            ban.append(o)
+            continue
+        for i in storage.size():
+            if int(storage[i][0]) == int(n[0]) and int(storage[i][1]) == int(n[1]) and not (i in kho):
+                o = i
+                break
+        if o >= 0:
+            kho.append(o)
+        else:
+            thieu.append(n)
+    return {"ban": ban, "kho": kho, "thieu": thieu}
+
+## Lấy nguyên liệu đã tìm (tim_nguyen_lieu) ra khỏi bàn và kho.
+func lay_nguyen_lieu(ct: Dictionary) -> void:
+    for c in ct["ban"]:
+        board[c] = 0
+        board_kinds[c] = -1
+    var bo: Array = (ct["kho"] as Array).duplicate()
+    bo.sort()
+    bo.reverse()
+    for i in bo:
+        storage.remove_at(i)
+    if selected >= 0 and board[selected] <= 0:
+        selected = -1
+
+## Lần đầu có món mà bước nấu kế tiếp cần thêm nguyên liệu: bé dặn 1 câu, chỉ hiện đúng 1 lần.
+func _nhac_cong_thuc(o: int) -> void:
+    if tut == null or tut.is_active() or board[o] <= 0 or FileAccess.file_exists(RECIPE_HINT_PATH):
+        return
+    var kq: Dictionary = Chains.next_item(board_kinds[o], board[o])
+    if kq.is_empty():
+        return
+    var can: Array = Chains.needs(int(kq["kind"]), int(kq["tier"]))
+    if can.is_empty():
+        return
+    var f := FileAccess.open(RECIPE_HINT_PATH, FileAccess.WRITE)
+    if f == null:
+        return   # không ghi được thì thôi, khỏi nhắc hoài
+    f.store_string("1")
+    tut.say(Vai.t("Mẹ ơi, món ngon phải đủ nguyên liệu mới nấu được nha! Muốn nấu %s thì ngoài 2 món giống nhau, mẹ để sẵn %s trên bàn hoặc trong kho nè.") % [Chains.name_of(int(kq["kind"]), int(kq["tier"])), Chains.names_of(can)], cells[o])
+
+func _bao_thieu(kind: int, tier: int, thieu: Array, o: int) -> void:
+    sfx.play("error")
+    fx.shake(cells[o], cells[o].icon)
+    var t := "Nấu %s còn thiếu: %s" % [Chains.name_of(kind, tier), Chains.names_of(thieu)]
+    status_label.text = t
+    _refresh()
+    info_label.text = t
+    dish_info.open(kind, tier, "")   # bảng công thức: món nào có rồi, món nào thiếu
 
 func _can_merge(source: int, destination: int) -> bool:
     if source < 0 or source >= CELL_COUNT or destination < 0 or destination >= CELL_COUNT or source == destination:
@@ -1435,6 +1637,10 @@ func _move_or_merge(source: int, destination: int) -> void:
         return
     if _can_merge(source, destination):
         var next: Dictionary = Chains.next_item(board_kinds[destination], board[destination])
+        var ct := recipe_plan(int(next["kind"]), int(next["tier"]), [source, destination])
+        if not ct["thieu"].is_empty():
+            return
+        lay_nguyen_lieu(ct)
         board[destination] = int(next["tier"])
         board[source] = 0
         board_kinds[source] = -1
@@ -1494,6 +1700,8 @@ func _on_order_delivered(source: int, _reward: int) -> void:
     served += 1
     if guests != null:
         guests.served(orders.last_who)
+    if event != null:
+        event.giao_don()
     orders_on_level += 1
     order_tier = mini(mini(3 + int(served / 4), kitchen_level + 2), 6)
     selected = -1

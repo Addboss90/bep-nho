@@ -89,8 +89,15 @@ func is_open() -> bool:
     return _root != null and _root.visible
 
 
+## Đã xây hết 8 khu thì không còn gì để xây: giao 1 đơn tính là xong việc "Xây" (1-c 23/12, trước đây việc này kẹt luôn).
+func _het_viec_xay() -> bool:
+    return _game != null and _game.get("town") != null and _game.town.all_done()
+
+
 func progress(kind: String, amount: int = 1) -> void:
     var dirty := _roll_silent()
+    if kind == "deliver" and amount > 0 and _het_viec_xay() and _advance("build", 1):
+        dirty = true
     if amount > 0 and kind != "login" and _advance(kind, amount):
         dirty = true
     if dirty:
@@ -388,7 +395,7 @@ func _task_row(d: int, i: int) -> Control:
     col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     col.add_theme_constant_override("separation", 0)
     row.add_child(col)
-    var name_l := _label(String(t[2]), 16, INK)
+    var name_l := _label(("Giao 1 đơn mừng cả làng đã xây xong" if String(t[0]) == "build" and _het_viec_xay() else String(t[2])), 16, INK)
     name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
     name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     col.add_child(name_l)

@@ -33,9 +33,12 @@ func setup(icon_fn: Callable) -> void:
 
 ## Thêm 1 lần lên cấp (hoặc quà xây xong khu nếu title != "").
 func open(level: int, title: String = "") -> void:
-    _queue.append([level, title])
+    _queue.append([level, title])   # vào hàng chờ NGAY (có trong bản lưu), chỉ màn hình hiện trễ
     if _stage == 0:
-        _next()
+        # 23/12: chờ khách cảm ơn xong rồi mới che màn
+        get_tree().create_timer(0.9).timeout.connect(func() -> void:
+            if _stage == 0 and not _queue.is_empty():
+                _next())
 
 
 func is_open() -> bool:

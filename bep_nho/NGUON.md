@@ -23,3 +23,15 @@ Mã gameplay, biểu tượng và giao diện trong prototype do dự án tự d
 - assets/nut/*.png (22/12/2026): 7 biểu tượng 3D màn nhà hàng, acc2 vẽ bằng FLUX.2-klein-4B tại máy.
 - assets/nut/{vongquay,thucung,thuthach,banmon,nhahang,capnhat,kho}.png, assets/chains/*.png (77), assets/machines/0..10.png, assets/do/*.png (23/12/2026): tự dựng bằng Blender (acc1, acc1tabA, acc2), mã nguồn ở blender_mon/ và ve_tranh/may_3d. Không dùng model của người khác.
 - assets/town/*.png (48, đủ 8 khu) và assets/nen_bep.jpg (23/12/2026): acc1tabA / acc1 tự dựng bằng Blender, mã ở ve_tranh/khu_3d và blender_mon/acc1/nen.py.
+- assets/nut/*.png (14, vẽ lại 23/12/2026): acc3 tự dựng bằng Blender, mã ở blender_mon/acc3.
+- assets/quay/*.webp (23/12/2026): acc2tabA tự dựng bằng Blender, mã ở vong_quay_3d/vong.py + gom.py. Không dùng model của người khác.
+- assets/sfx/quay_go_0..7.wav: cắt từ "prize wheel" của tony_bear, CC0, https://freesound.org/people/tony_bear/sounds/274007/
+- assets/sfx/quay_trung.ogg: "Tada Fanfare F" của plasterbrain, CC0, https://freesound.org/people/plasterbrain/sounds/397354/
+- assets/icon/*.png và 10 hình món vẽ lại trong assets/chains (23/12/2026): acc2 tự dựng bằng Blender, mã ở blender_mon/icon và blender_mon/acc2/mon_congthuc.py.
+
+## Sự kiện lễ (0.9.5, 23/12/2026)
+- assets/le/*.png, assets/nut/sukien.png: tự dựng bằng Blender (blender_mon/acc2b/le.py), không dùng hình hay model ngoài.
+
+## Bản 0.9.6 (23/12/2026)
+- assets/hop_com.png: acc1tabB tự dựng bằng Blender (moi_1c/hinh.py). assets/nut/nhandoi.png: acc3 ghép từ hình máy của mình.
+- assets/nhac/nen_*.ogg, assets/sfx/build.ogg, applause.ogg: xuất từ chính mã tạo nhạc / tiếng của game (music.gd, sfx.gd), không lấy của ai.

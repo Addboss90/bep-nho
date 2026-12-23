@@ -121,6 +121,8 @@ var san_holder: Control
 var pets: Control   # thú cưng đồng hành (pets.gd)
 var _khay_trai: Khay         # sổ món, bản đồ, cài đặt
 var _khay_phai: Khay         # khách quen, đặt tiệc, trang trí, album
+var event_button: Button
+var _event_ui := {}
 var weekly_button: Button   # Thử thách tuần (ẩn tới khi main.gd gọi show_weekly)
 const Vai := preload("res://vai.gd")   # chữ/ảnh theo gia đình (bản bạn bè); bản gốc giữ nguyên
 var chong_button: Button   # nút Chồng góc trên (chóng mặt khi chồng kiệt sức)
@@ -212,6 +214,13 @@ func look_at_area(i: int) -> void:
 func show_weekly(dot: bool) -> void:
     weekly_button.visible = true
     _weekly_cham.visible = dot
+
+
+## Nút sự kiện lễ: ten rỗng = không có dịp nào -> ẩn.
+func show_event(ten: String, dot: bool) -> void:
+    event_button.visible = ten != ""
+    _event_ui["chu"].text = ten
+    _event_ui["cham"].visible = dot
 
 
 ## Chấm đỏ báo mục có gì mới (khay đang ẩn thì tay kéo chớp đỏ).
@@ -396,6 +405,14 @@ func _build() -> void:
     weekly_button.visible = false
     weekly_button.pressed.connect(func() -> void: weekly_pressed.emit())
     _root.add_child(weekly_button)
+    event_button = _btn("", Color("#e8584f"), Color.WHITE)   # sự kiện lễ: chỉ hiện khi đang có dịp
+    event_button.custom_minimum_size = Vector2.ZERO
+    event_button.position = Vector2(8, 418)
+    event_button.size = Vector2(100, 94)
+    _event_ui = Nut3D.lap(event_button, preload("res://assets/nut/sukien.png"), "")
+    event_button.visible = false
+    event_button.pressed.connect(func() -> void: extra_pressed.emit("sukien"))
+    _root.add_child(event_button)
 
     # búa % trên công trình
     _hammer = _btn("🔨 0%", Color("#fff8e6"), Color("#3b2a14"))

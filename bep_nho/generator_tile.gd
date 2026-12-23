@@ -13,7 +13,7 @@ signal produced(cell: int, slot: int, kind: int, tier: int)
 
 const Chains = preload("res://merge_chains.gd")
 const GENERATOR_MARK := -1
-const TAP_COOLDOWN := 0.25
+const TAP_COOLDOWN := 0.12   # 23/12: 0.25 nuốt mất cú chạm khi bấm nhanh
 const UNLIMITED := true
 const DEFAULT_CHARGES := 8
 const DEFAULT_RECHARGE := 90.0
@@ -35,6 +35,7 @@ var _gens: Array = []      # {"cell", "kinds", "charges", "max", "recharge", "re
 var _last_tap := 0.0
 var recharge_mult := 1.0   # >1 = máy nạp lượt nhanh hơn (chỉ dùng khi UNLIMITED = false)
 var kitchen_level := 999   # máy 2 chuỗi chỉ nhả chuỗi đã mở ở cấp bếp này (ensure_layout đặt)
+var nhan_doi: Button = null   # nút x2 / x4 (main.gd đặt), null = luôn x1
 var tier2_bonus := 0.0     # cộng thêm cơ hội ra món cấp 2 (lợi ích khu đã xây, main.gd đặt)
 var _rng := RandomNumberGenerator.new()
 
@@ -145,12 +146,15 @@ func tap(cell: int, board: Array, energy: int) -> Dictionary:
     var kinds: Array = open_kinds(g["kinds"])
     var kind := int(kinds[_rng.randi_range(0, kinds.size() - 1)])
     var tier := 2 if _rng.randf() < TIER2_CHANCE + tier2_bonus else 1
+    var muc: int = nhan_doi.muc_cho(kind, tier, energy) if nhan_doi != null else 0
+    var bu: Dictionary = nhan_doi.bu(tier, muc) if muc > 0 else {}
+    tier += muc
     if not UNLIMITED:
         g["charges"] = int(g["charges"]) - 1
     if int(g["charges"]) <= 0:
         g["refill_at"] = int(Time.get_unix_time_from_system()) + int(float(g["recharge"]) / maxf(1.0, recharge_mult))
     produced.emit(cell, slot, kind, tier)
-    return {"ok": true, "reason": "Máy nhả %s." % Chains.name_of(kind, tier), "slot": slot, "kind": kind, "tier": tier, "energy_cost": 1}
+    return {"ok": true, "reason": "Máy nhả %s." % Chains.name_of(kind, tier), "slot": slot, "kind": kind, "tier": tier, "energy_cost": 1 << muc, "bu": bu}
 
 ## Các chuỗi trong ks đã mở ở cấp bếp hiện tại (không có chuỗi nào thì trả nguyên ks để máy không kẹt).
 func open_kinds(ks: Array) -> Array:
@@ -195,7 +199,7 @@ func decorate(button: Button, cell: int) -> void:
     button.add_theme_constant_override("icon_max_width", int(maxf(24.0, button.size.x * (0.78 if has_art else 0.55))))
     button.add_theme_font_size_override("font_size", 11 if has_art else 13)
     var left := int(g["charges"])
-    var info := ("⚡1" if UNLIMITED else "⚡1 · %d" % left) if left > 0 else ("⏳" + _fmt_time(seconds_left(cell)))
+    var info := ("⚡%d" % (1 << (nhan_doi.muc_dung() if nhan_doi != null else 0)) if UNLIMITED else "⚡1 · %d" % left) if left > 0 else ("⏳" + _fmt_time(seconds_left(cell)))
     if has_art:
         # máy to kín ô; năng lượng + lượt còn lại = nhãn nhỏ đè ở đáy ô
         button.text = ""

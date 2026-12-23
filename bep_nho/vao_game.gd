@@ -26,6 +26,7 @@ func _ready() -> void:
         _vao_game()
         return
     get_tree().set_auto_accept_quit(true)
+    get_tree().set_quit_on_go_back(true)
     _build()
     if not hs.is_empty():
         _chon_nguoi(hs["nguoi"])

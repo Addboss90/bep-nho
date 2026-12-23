@@ -714,6 +714,7 @@ class Nguoi extends Control:
     var _nghi := 0.0
     var _t := 0.0
     var _flip := false
+    var _pha := 0.0      # mỗi khách ăn lệch nhịp nhau
     var _bubble: Label
 
     func setup(tex: Texture2D, vung: Rect2, sz: Vector2, noi: Array, hat: int) -> void:
@@ -722,6 +723,7 @@ class Nguoi extends Control:
         _sz = sz
         _noi = noi
         _rng.seed = hat
+        _pha = _rng.randf() * 3.4
         _p = _diem()
         _dich = _diem()
         mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -738,6 +740,31 @@ class Nguoi extends Control:
 
     func _diem() -> Vector2:
         return Vector2(_rng.randf_range(_vung.position.x, _vung.end.x), _rng.randf_range(_vung.position.y, _vung.end.y)) * _sz
+
+    ## Ngồi ăn (1-b 23/12): chỉ vẽ từ hông trở lên, bàn che phần dưới; cúi gắp, đưa đũa lên miệng rồi nhai.
+    func _ve_ngoi(lat: float) -> void:
+        const HONG := 0.54   # cắt ảnh ngang hông
+        const GHE := 0.36    # hông cao bao nhiêu phần người lớn (trẻ em ngồi ghế kê cao cho bằng bàn)
+        var h := CAO * _cao()
+        var w := h * _tex.get_width() / _tex.get_height()
+        var k := fposmod(_t + _pha, 3.4)   # 0-0.5 cúi gắp, 0.5-1 đưa lên, 1-3.4 nhai
+        var cui := sin(clampf(k / 1.0, 0.0, 1.0) * PI)
+        var nhai := absf(sin(_t * 7.0)) * 1.1 if k > 1.0 and k < 2.9 else 0.0
+        var goc := Vector2(0, -CAO * GHE + cui * 5.0)
+        draw_set_transform(goc + Vector2(0, nhai), sin(_t * 0.9 + _pha) * 0.012 + cui * 0.05 * lat, Vector2(lat, 1))
+        draw_texture_rect_region(_tex, Rect2(-w * 0.5, -h * HONG, w, h * HONG), Rect2(0, 0, _tex.get_width(), _tex.get_height() * HONG))
+        if k < 1.25:
+            var len_mieng := smoothstep(0.45, 1.0, k)
+            var bat := Vector2(16, -14)
+            var mieng := Vector2(3, -h * 0.405)
+            var dau := bat.lerp(mieng, len_mieng)
+            var tay := dau + Vector2(20, 13)
+            draw_line(dau, tay + Vector2(5, 1), Color("#8a4b1e"), 2.0, true)
+            draw_line(dau + Vector2(0, 2.5), tay + Vector2(4, 5), Color("#a8622c"), 2.0, true)
+            draw_circle(tay + Vector2(3, 3), 4.6, Color("#d8a07a"))
+            if len_mieng > 0.02:
+                draw_circle(dau, 3.2, Color("#ffe9b0"))
+        draw_set_transform(Vector2.ZERO)
 
     func _process(delta: float) -> void:
         _t += delta
@@ -769,7 +796,9 @@ class Nguoi extends Control:
             draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.35))
             draw_circle(Vector2.ZERO, 24, Color(0, 0, 0, 0.18))
         var lat := -1.0 if _flip else 1.0
-        if thu:
+        if ngoi and _tex != null:
+            _ve_ngoi(lat)
+        elif thu:
             draw_set_transform(Vector2(0, -nhun), 0.0, Vector2(lat, 1))
             draw_texture_rect(_tex, Rect2(-32, -60, 64, 64), false)
         elif _tex != null:

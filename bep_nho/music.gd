@@ -35,6 +35,14 @@ func _ready() -> void:
 		p.volume_db = volume_db
 		add_child(p)
 		_players.append(p)
+	for i in _tracks.size():   # 3-b: bai nuong san, khoi tu tao lai moi lan mo game
+		var f := "res://assets/nhac/nen_%d.ogg" % i
+		if ResourceLoader.exists(f):
+			var s: AudioStreamOggVorbis = load(f)
+			s.loop = true
+			_tracks[i] = s
+	if enabled and _tracks[current] != null:
+		_start(current)
 	_build_next()
 
 

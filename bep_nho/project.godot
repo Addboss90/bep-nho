@@ -6,7 +6,7 @@ config_version=5
 config/name="Bếp Nhỏ - Merge Offline"
 run/main_scene="res://Main.tscn"
 run/main_scene.banbe="res://vao_game.tscn"
-config/icon="res://icon.svg"
+config/icon="res://assets/icon/icon_512.png"
 boot_splash/bg_color=Color(0.0784, 0.1255, 0.1804, 1)
 boot_splash/image="res://assets/splash.png"
 boot_splash/fullsize=true
@@ -19,9 +19,11 @@ window/size/viewport_height=960
 window/size/window_width_override=480
 window/size/window_height_override=960
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 window/handheld/orientation=1
 
 [rendering]
+textures/canvas_textures/default_texture_filter=2
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true

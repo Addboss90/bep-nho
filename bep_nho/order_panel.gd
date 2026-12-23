@@ -12,10 +12,20 @@ extends PanelContainer
 ## Lưu/nạp: orders.get_state() -> Array; orders.set_state(arr)
 
 signal order_delivered(source_cell: int, reward: int)
+signal doi_khach()   # vừa mời khách khác -> main.gd lưu game
 signal story_tapped()   # chạm dải báo "khách kể chuyện mới"
 signal dish_tapped(kind: int, tier: int, customer: String)   # chạm thẻ khách -> main.gd mở dish_info.gd
 
 const SLOTS := 3
+## 1-a 23/12: đơn dễ xen kẽ + mời khách khác (số đo: bao_cao/gameplay_1a_20261223.md)
+const BAC_KHO := 5            # đơn từ bậc này trở lên là đơn khó
+const SO_DON_KHO := 2         # giao đủ ngần này đơn khó mà 2 khách kia vẫn đòi món khó thì khách mới gọi món dễ
+const DOI_GIAY := 600         # mời khách khác: 10 phút 1 lần, chung cho cả 3 thẻ
+const DOI_PATH := "user://bep_nho_doi_khach.txt"   # tệp riêng, KHÔNG vào bản lưu chính nên máy chủ khỏi đổi
+var _kho := 0                 # số đơn khó vừa giao liên tiếp
+var _doi_luc := 0             # lần mời gần nhất (unix)
+var _doi_btns: Array = [null, null, null]
+var _doi_t := 0.0
 var last_who := -1   # khách vừa được giao (đặt trước khi phát order_delivered)
 var _avfx: Array = []
 
@@ -63,6 +73,8 @@ var _name_fn: Callable         # tuỳ chọn: (kind, tier) -> tên món theo c�
 ## Nút ✓ giao ngay trên thẻ khách khi bàn đã có món (kiểu game gốc, acc2 21/12).
 var _ready_btns: Array = [null, null, null]
 var _reward_lbls: Array = [null, null, null]
+var _san: Array = [false, false, false]        # bàn đã có món khách cần (2-a 23/12: bấm đâu trên thẻ cũng giao)
+var _hoi: Array = [null, null, null]           # nút ? xem công thức
 
 ## main.gd gọi mỗi lần _refresh: hiện ✓ trên thẻ nào đã có món trên bàn.
 func update_ready() -> void:
@@ -75,6 +87,9 @@ func update_ready() -> void:
             continue
         var ok := find_match(i) >= 0
         b.visible = ok
+        if ok != _san[i]:
+            _san[i] = ok
+            _set_glow(i, false)
         if l != null and is_instance_valid(l):
             l.visible = not ok
 
@@ -83,6 +98,11 @@ func _on_card_input(e: InputEvent, i: int) -> void:
     if not (e is InputEventMouseButton) or e.button_index != MOUSE_BUTTON_LEFT or e.pressed:
         return
     if i >= _orders.size() or not Rect2(Vector2.ZERO, _cards[i].size).has_point(e.position):
+        return
+    var q: Control = _hoi[i]
+    var bam_hoi := q != null and is_instance_valid(q) and q.get_global_rect().grow(8).has_point(_cards[i].get_global_transform() * e.position)
+    if not bam_hoi and find_match(i) >= 0:
+        _tap_ready(i)
         return
     var o: Dictionary = _orders[i]
     dish_tapped.emit(int(o["kind"]), int(o["tier"]), Vai.ten_khach(int(o["who"]), CUSTOMERS[int(o["who"])][0]))
@@ -94,6 +114,8 @@ func _tap_ready(i: int) -> void:
 
 func _init() -> void:
     _rng.randomize()
+    if FileAccess.file_exists(DOI_PATH):
+        _doi_luc = int(FileAccess.get_file_as_string(DOI_PATH))
     var sb := StyleBoxFlat.new()
     sb.bg_color = Color(1.0, 0.95, 0.85, 0.35)   # dải khách sáng kiểu game gốc
     sb.set_corner_radius_all(14)
@@ -175,11 +197,15 @@ func deliver(i: int, source: int) -> bool:
     var o: Dictionary = _orders[i]
     var reward: int = _reward(o)
     last_who = int(o["who"])
-    _thank(i)
+    _kho = _kho + 1 if int(o["tier"]) >= BAC_KHO else 0
+    if _game != null and _game.get("hu") != null:
+        _game.hu.giao(self, i, source)
+    else:
+        _thank(i)
     # acc3 21/12 (Codex soát lỗi #1): thay khách TRƯỚC khi báo, để main.gd lưu game thấy đơn mới chứ không phải đơn đã giao.
-    _orders[i] = _new_order()
+    _orders[i] = _don_ke(i)
     order_delivered.emit(source, reward)
-    get_tree().create_timer(0.55).timeout.connect(func(): _redraw(i))
+    get_tree().create_timer(1.05).timeout.connect(func(): _redraw(i))
     return true
 
 # ------------------------------------------------------------------ kéo thả
@@ -234,6 +260,55 @@ func _new_order() -> Dictionary:
     var who: int = free[_rng.randi_range(0, free.size() - 1)] if not free.is_empty() else _rng.randi_range(FIRST_ACTIVE, CUSTOMERS.size() - 1)
     return {"kind": kind, "tier": _rng.randi_range(lo, _max_tier), "who": who}
 
+## Đơn thay cho thẻ i vừa giao: bình thường ngẫu nhiên như cũ; vừa cày SO_DON_KHO đơn khó mà 2 thẻ kia vẫn khó thì gọi món bậc 3-4.
+func _don_ke(i: int) -> Dictionary:
+    var o := _new_order()
+    if _max_tier < BAC_KHO or _kho < SO_DON_KHO:
+        return o
+    for j in _orders.size():
+        if j != i and int(_orders[j]["tier"]) < BAC_KHO:
+            return o
+    o["tier"] = _rng.randi_range(BAC_KHO - 2, BAC_KHO - 1)
+    return o
+
+## Còn bao nhiêu giây mới được mời khách khác. Giờ máy lùi về trước thì coi như hết chờ, không bao giờ kẹt.
+func doi_con_lai() -> int:
+    var q := int(Time.get_unix_time_from_system()) - _doi_luc
+    return DOI_GIAY - q if q >= 0 and q < DOI_GIAY else 0
+
+## Mời khách khác vào thẻ i: đổi sang món loại khác, bậc thấp hơn trần 1 bậc. Trả false nếu chưa hết giờ chờ hoặc đang có sẵn món để giao.
+func moi_khach_khac(i: int) -> bool:
+    if i < 0 or i >= _orders.size() or doi_con_lai() > 0 or find_match(i) >= 0:
+        return false
+    var cu: Dictionary = _orders[i]
+    var moi := _new_order()
+    for _k in 20:
+        if int(moi["kind"]) != int(cu["kind"]):
+            break
+        moi = _new_order()
+    moi["tier"] = maxi(1, _max_tier - 1)
+    _orders[i] = moi
+    _doi_luc = int(Time.get_unix_time_from_system())
+    var f := FileAccess.open(DOI_PATH, FileAccess.WRITE)
+    if f != null:
+        f.store_string(str(_doi_luc))
+    _redraw(i)
+    doi_khach.emit()
+    return true
+
+## Nút chỉ hiện khi: đã hết chờ, khách đòi món khó, trên bàn chưa có món đó.
+func _cap_nhat_doi() -> void:
+    for i in mini(SLOTS, _orders.size()):
+        var b = _doi_btns[i]
+        if b != null and is_instance_valid(b):
+            b.visible = int(_orders[i]["tier"]) >= BAC_KHO and doi_con_lai() == 0 and _game != null and find_match(i) < 0
+
+func _process(d: float) -> void:
+    _doi_t += d
+    if _doi_t >= 1.0:
+        _doi_t = 0.0
+        _cap_nhat_doi()
+
 ## Dải báo nổi 5 giây trên bảng khách; chạm để đọc chuyện.
 func story_note(t: String) -> void:
     var b := Button.new()
@@ -252,7 +327,10 @@ func story_note(t: String) -> void:
     b.top_level = true
     add_child(b)
     b.reset_size()
-    b.global_position = Vector2((get_viewport_rect().size.x - b.size.x) * 0.5, global_position.y - 26.0)
+    if _game != null and _game.get("hu") != null:
+        _game.hu.dat_bang(b)
+    else:
+        b.global_position = Vector2((get_viewport_rect().size.x - b.size.x) * 0.5, global_position.y - 26.0)
     b.pressed.connect(func() -> void:
         story_tapped.emit()
         b.queue_free())
@@ -282,7 +360,7 @@ func _card_style(border: Color, width: int) -> StyleBoxFlat:
 
 func _set_glow(i: int, on: bool) -> void:
     if i < _cards.size():
-        _cards[i].add_theme_stylebox_override("panel", _card_style(Color("#3fc36a") if on else Color("#f0d9b5"), 3 if on else 2))
+        _cards[i].add_theme_stylebox_override("panel", _card_style(Color("#3fc36a") if on or _san[i] else Color("#f0d9b5"), 4 if on else (3 if _san[i] else 2)))
 
 func _redraw(i: int) -> void:
     if _game == null or i >= _cards.size():
@@ -290,6 +368,7 @@ func _redraw(i: int) -> void:
     var card := _cards[i]
     for c in card.get_children():
         c.queue_free()
+    _san[i] = false
     _set_glow(i, false)
     card.scale = Vector2.ONE
     var o: Dictionary = _orders[i]
@@ -300,6 +379,20 @@ func _redraw(i: int) -> void:
     box.add_theme_constant_override("separation", 2)
     box.mouse_filter = Control.MOUSE_FILTER_IGNORE
     card.add_child(box)
+    # 2-a 23/12: mặt khách bên trái, món khách cần bên phải, to ngang nhau
+    var hang := HBoxContainer.new()
+    hang.alignment = BoxContainer.ALIGNMENT_CENTER
+    hang.add_theme_constant_override("separation", 2)
+    hang.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    box.add_child(hang)
+    var cot_mat := VBoxContainer.new()
+    var cot_mon := VBoxContainer.new()
+    for cot in [cot_mat, cot_mon]:
+        cot.alignment = BoxContainer.ALIGNMENT_END
+        cot.add_theme_constant_override("separation", 2)
+        cot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        cot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        hang.add_child(cot)
     # mặt khách: ảnh đại diện tự vẽ phong cách người Việt (assets/customers/<số>.svg, acc2 21/12);
     # thiếu ảnh thì quay về hình tròn màu + chữ cái đầu.
     var av_path := "res://assets/customers/%d.svg" % Vai.so_anh_khach(int(o["who"]))
@@ -308,12 +401,12 @@ func _redraw(i: int) -> void:
     if ResourceLoader.exists(av_path):
         var av := TextureRect.new()
         av.texture = load(av_path)
-        av.custom_minimum_size = Vector2(84, 84)   # ảnh khách to gần kín thẻ, không cắt đầu
+        av.custom_minimum_size = Vector2(64, 72)
         av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
         av.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        box.add_child(av)
+        cot_mat.add_child(av)
         _avfx.append(preload("res://avatar_fx.gd").attach(av))
     else:
         var face := Label.new()
@@ -329,64 +422,71 @@ func _redraw(i: int) -> void:
         fs.set_corner_radius_all(13)
         face.add_theme_stylebox_override("normal", fs)
         face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        box.add_child(face)
+        cot_mat.add_child(face)
     var nm := Label.new()
     nm.text = who[0]
     nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    nm.add_theme_font_size_override("font_size", 12)
+    nm.add_theme_font_size_override("font_size", 14 if String(who[0]).length() <= 6 else 12)
+    nm.clip_text = true
+    nm.custom_minimum_size.x = 62
     nm.add_theme_color_override("font_color", Color.WHITE)
     var ns := StyleBoxFlat.new()   # nhãn tên xanh bo tròn
     ns.bg_color = Color("#3d8fd6")
     ns.set_corner_radius_all(9)
-    ns.content_margin_left = 8
-    ns.content_margin_right = 8
+    ns.content_margin_left = 3
+    ns.content_margin_right = 3
     nm.add_theme_stylebox_override("normal", ns)
     nm.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    box.add_child(nm)
+    cot_mat.add_child(nm)
     var want := HBoxContainer.new()
     want.alignment = BoxContainer.ALIGNMENT_CENTER
     want.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    box.add_child(want)
+    want.add_theme_constant_override("separation", 3)
     var tex := TextureRect.new()
     tex.texture = null
     if _icon.is_valid():
         tex.texture = _icon.call(o["kind"], o["tier"]) if _icon.get_argument_count() >= 2 else _icon.call(o["kind"])
-    tex.custom_minimum_size = Vector2(26, 26)
+    tex.custom_minimum_size = Vector2(58, 60)
     tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    want.add_child(tex)
+    cot_mon.add_child(tex)
+    cot_mon.add_child(want)
     var tl := Label.new()
-    tl.text = " cấp %d" % o["tier"]
-    tl.add_theme_font_size_override("font_size", 13)
+    tl.text = "cấp %d" % o["tier"]
+    tl.add_theme_font_size_override("font_size", 14)
     tl.add_theme_color_override("font_color", Color("#5a3a1a"))
     tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
     want.add_child(tl)
     var q := Label.new()   # dấu ? nhỏ: chạm để xem nguyên liệu
     q.text = "?"
-    q.custom_minimum_size = Vector2(18, 18)
+    _hoi[i] = q
+    q.custom_minimum_size = Vector2(26, 26)
     q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     q.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-    q.add_theme_font_size_override("font_size", 12)
+    q.add_theme_font_size_override("font_size", 16)
     q.add_theme_color_override("font_color", Color.WHITE)
     var qs := StyleBoxFlat.new()
     qs.bg_color = Color("#2a9aa0")
-    qs.set_corner_radius_all(9)
+    qs.set_corner_radius_all(13)
     q.add_theme_stylebox_override("normal", qs)
     q.mouse_filter = Control.MOUSE_FILTER_IGNORE
     want.add_child(q)
     var rw := Label.new()
     rw.text = "+%d xu" % _reward(o)
     rw.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    rw.add_theme_font_size_override("font_size", 12)
+    rw.add_theme_font_size_override("font_size", 15)
+    rw.custom_minimum_size.y = 34
+    rw.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     rw.add_theme_color_override("font_color", Color("#d9822b"))
     rw.mouse_filter = Control.MOUSE_FILTER_IGNORE
     box.add_child(rw)
     var ok_b := Button.new()
-    ok_b.text = "✓ Giao  +%d" % _reward(o)
-    ok_b.add_theme_font_size_override("font_size", 13)
+    ok_b.text = "✓ GIAO +%d" % _reward(o)
+    ok_b.custom_minimum_size.y = 34
+    ok_b.add_theme_font_size_override("font_size", 16)
     ok_b.add_theme_color_override("font_color", Color.WHITE)
     for st in ["normal", "hover", "pressed"]:
         var s := StyleBoxFlat.new()
@@ -400,6 +500,27 @@ func _redraw(i: int) -> void:
     box.add_child(ok_b)
     _ready_btns[i] = ok_b
     _reward_lbls[i] = rw
+    var db := Button.new()   # góc phải trên thẻ: mời khách khác. Vùng chạm 44x44, hình tròn vẽ nhỏ hơn
+    db.text = "↻"
+    db.tooltip_text = "Mời khách khác (10 phút 1 lần)"
+    db.focus_mode = Control.FOCUS_NONE
+    db.custom_minimum_size = Vector2(44, 44)
+    db.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+    db.size_flags_vertical = Control.SIZE_SHRINK_END
+    db.add_theme_font_size_override("font_size", 22)
+    db.add_theme_color_override("font_color", Color.WHITE)
+    for st in ["normal", "hover", "pressed"]:
+        var ds := StyleBoxFlat.new()
+        ds.bg_color = Color("#e08a2e") if st != "pressed" else Color("#b86c1c")
+        ds.set_corner_radius_all(16)
+        ds.border_color = Color(0, 0, 0, 0)
+        ds.set_expand_margin_all(-6)
+        db.add_theme_stylebox_override(st, ds)
+    db.pressed.connect(moi_khach_khac.bind(i))
+    db.visible = false
+    card.add_child(db)
+    _doi_btns[i] = db
+    _cap_nhat_doi.call_deferred()
     update_ready.call_deferred()
     var dish: String = _name_fn.call(o["kind"], o["tier"]) if _name_fn.is_valid() else (_names[o["kind"]] if o["kind"] < _names.size() else "món")
     card.tooltip_text = "%s muốn %s (cấp %d)" % [who[0], dish, o["tier"]]

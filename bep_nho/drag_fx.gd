@@ -9,7 +9,7 @@ extends CanvasLayer
 ##   _cell_can_drop_data:  fx.hover(cells[destination], la_ghep)   (gọi trước khi return true)
 ##   _cell_drop_data:      fx.dropped(); rồi sau _refresh(): fx.merge_pop(...) hoặc fx.swap(...) hoặc fx.move(...)
 
-const PREVIEW_SIZE := Vector2(60, 60)
+const PREVIEW_SIZE := Vector2(80, 80)   # 23/12: to hơn ô để ngón tay không che hết món
 const LIFT_SCALE := 1.18
 const FADED := Color(1, 1, 1, 0.3)
 const MERGE_GLOW := Color("#8dffb0")

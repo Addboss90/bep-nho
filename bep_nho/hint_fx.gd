@@ -78,13 +78,24 @@ func find_hint() -> Array:
             return [fallback]
     return []
 
+## Chuỗi khách cần + chuỗi của nguyên liệu còn thiếu trong công thức các món đó.
 func _wanted_kinds() -> Dictionary:
     var want := {}
     var orders = _game.get("orders")
     if orders != null and orders.has_method("get_state"):
         for o in orders.get_state():
             want[int(o["kind"])] = true
+            if _game.has_method("recipe_plan"):
+                for t in range(4, int(o["tier"]) + 1):
+                    for n in _game.recipe_plan(int(o["kind"]), t)["thieu"]:
+                        want[int(n[0])] = true
     return want
+
+## Đủ nguyên liệu để ghép 2 ô này chưa (món có công thức).
+func _du(a: int, b: int) -> bool:
+    if not _game.has_method("recipe_plan"):
+        return true
+    return _game.recipe_plan(int(_game.board_kinds[a]), int(_game.board[a]) + 1, [a, b])["thieu"].is_empty()
 
 ## acc2 21/12: ô thùng/kính (main.fog). 0 = mở.
 func _fog(cell: int) -> int:
@@ -115,7 +126,7 @@ func find_pair(only_kinds: Dictionary = {}) -> Array:
         for b in range(a + 1, board.size()):
             if _fog(b) >= 2 or (_fog(a) != 0 and _fog(b) != 0):
                 continue
-            if board[b] == t and kinds[b] == kinds[a]:
+            if board[b] == t and kinds[b] == kinds[a] and _du(a, b):
                 best = [a, b]
                 best_tier = t
                 break

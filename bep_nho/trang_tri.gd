@@ -148,6 +148,9 @@ class San extends Control:
     var tt: Node
     var scene: Control
     var gifts: Callable   # () -> [[hình, tên], ...]
+    const CHO_CAY := [Vector2(7.5, 11.0), Vector2(3.4, 11.5)]
+    var _cl := []
+    var cay: Callable     # () -> [hình cây lễ được tặng, ...] (su_kien.gd)
     var _s := 10.0
 
     func attach(s: Control, gifts_fn: Callable) -> void:
@@ -195,6 +198,14 @@ class San extends Control:
             _ban(4.2, 10.7)
         if _on("bien"):
             _bien(7.3, 9.3)
+        _cl = cay.call() if cay.is_valid() else []   # giữ hình trong biến: nhả ra là hoá ô trắng
+        for k in mini(_cl.size(), CHO_CAY.size()):   # cây lễ được tặng (su_kien.gd)
+            var p := _i(CHO_CAY[k].x, CHO_CAY[k].y)
+            var w := _s * 2.3
+            draw_set_transform(p, 0.0, Vector2(1.0, 0.5))
+            draw_circle(Vector2.ZERO, w * 0.26, Color(0, 0, 0, 0.22))
+            draw_set_transform(Vector2.ZERO)
+            draw_texture_rect(_cl[k], Rect2(p - Vector2(w * 0.5, w * 0.95), Vector2(w, w)), false)
         if _on("den"):
             _den()
         if _on("hoa"):

@@ -258,12 +258,46 @@ func _place_at(t: Variant) -> void:
     if bsize.x > vp.x - 16:
         _bubble.size.x = vp.x - 16
         bsize = _bubble.size
-    var by := r.position.y - bsize.y - 12
-    if _finger.visible and _dir(r.get_center()) < 0.0:
-        by -= HAND_SIZE.y * 0.75   # tay lật nằm phía trên nút -> đẩy bong bóng lên
-    if by < 10:
-        by = minf(r.end.y + HAND_SIZE.y + 10, vp.y - bsize.y - 10)
-    _bubble.position = Vector2(clampf(r.position.x + r.size.x / 2 - bsize.x / 2, 8, vp.x - bsize.x - 8), by)
+    _bubble.position = _cho_trong(bsize, r, vp)
+
+## 1-a 23/12: chọn chỗ đặt bong bóng ít che nhất. Phải tránh: mục tiêu, đường tay đi; nên tránh: các thẻ khách và nút (targets "tranh").
+## Bong bóng giữ nguyên chỗ cũ khi chỗ đó vẫn tốt, để không nhảy qua lại lúc tay đang diễn.
+var _cho_cu := Vector2(-1, -1)
+var _cho_buoc := -2
+func _cho_trong(b: Vector2, r: Rect2, vp: Vector2) -> Vector2:
+    var tay := r.grow(8)
+    if _finger.visible:
+        tay = tay.merge(Rect2(r.position, Vector2(r.size.x + HAND_SIZE.x, r.size.y)))
+        if _dir(r.get_center()) < 0.0:
+            tay = tay.merge(Rect2(r.position - Vector2(0, HAND_SIZE.y), r.size))
+        else:
+            tay = tay.merge(Rect2(r.position, r.size + Vector2(0, HAND_SIZE.y)))
+    var ne: Array[Rect2] = []
+    for c in _targets.get("tranh", []):
+        if _ok(c):
+            ne.append((c as Control).get_global_rect())
+    var x := clampf(r.get_center().x - b.x / 2, 8, maxf(8, vp.x - b.x - 8))
+    var nhat := Vector2(x, 10)
+    var it := INF
+    var y := 10.0
+    while y <= vp.y - b.y - 10:
+        var d := _diem(Rect2(Vector2(x, y), b), tay, ne)
+        if d < it:
+            it = d
+            nhat = Vector2(x, y)
+        y += 12.0
+    if _cho_buoc == _step and _cho_cu.x >= 0 and _diem(Rect2(_cho_cu, b), tay, ne) <= it + 400.0:
+        return _cho_cu
+    _cho_buoc = _step
+    _cho_cu = nhat
+    return nhat
+
+## Điểm phạt: che mục tiêu / tay nặng gấp 10 che thẻ khách; bằng nhau thì chọn chỗ gần mục tiêu.
+func _diem(o: Rect2, tay: Rect2, ne: Array[Rect2]) -> float:
+    var d := o.intersection(tay).get_area() * 10.0 + absf(o.get_center().y - tay.get_center().y) * 0.5
+    for q in ne:
+        d += o.intersection(q).get_area()
+    return d
 
 ## Chạm: tay lướt tới, ấn xuống đúng giữa mục tiêu (toả vòng sóng), nhấc lên, lặp lại.
 func _animate_tap(dst: Vector2) -> void:

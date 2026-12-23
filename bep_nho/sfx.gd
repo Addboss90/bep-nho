@@ -40,14 +40,16 @@ func _ready() -> void:
     _streams["levelup"] = _streams["applause"]
     # 22/12 chủ: mỗi lần bấm xây = tiếng búa gõ gỗ rõ (không máy khoan), dài bằng hoạt cảnh xây.
     # Muốn dùng file thật: đặt assets/sfx/build.ogg (hoặc .wav / .mp3).
-    _streams["build"] = _file_or("build", _construction())
+    _streams["build"] = _file_or("build", _construction)
     _streams["gift"] = _tone([[523.0, 523.0, 0.08, "sine", 0.5], [784.0, 784.0, 0.08, "sine", 0.5], [1046.0, 1046.0, 0.08, "sine", 0.5], [1568.0, 1568.0, 0.22, "sine", 0.5]])
 
 const APPLAUSE_FILES := ["res://assets/sfx/applause.ogg", "res://assets/sfx/applause.wav", "res://assets/sfx/applause.mp3"]
 const APPLAUSE_COOLDOWN := 1.6   # giây: bấm dồn không phát chồng nhiều lớp vỗ tay
 var _last_applause := -10.0
 
-func play(name: String) -> void:
+## bac: bậc món vừa ghép ra; bậc càng cao tiếng càng cao và rung càng rõ.
+const NAC := [0, 0, 0, 2, 4, 5, 7, 9]
+func play(name: String, bac := 0) -> void:
     if name == "levelup":
         name = "applause"
     if name == "applause":
@@ -59,18 +61,21 @@ func play(name: String) -> void:
         var p := _players[_next]
         _next = (_next + 1) % VOICES
         p.stream = _streams[name]
+        p.pitch_scale = pow(2.0, NAC[clampi(bac, 0, 7)] / 12.0)
         p.play()
     if haptics and OS.has_feature("mobile"):
         var ms: int = {"merge": 35, "coin": 25, "error": 60, "gift": 50, "levelup": 90, "applause": 90}.get(name, 0)
+        if name == "merge" and bac > 0:
+            ms = 14 + bac * 6   # bậc 2: 26 ms ... bậc 7: 56 ms
         if ms > 0:
             Input.vibrate_handheld(ms)
 
-func _file_or(base: String, fallback: AudioStream) -> AudioStream:
+func _file_or(base: String, fallback: Callable) -> AudioStream:
     for ext in ["ogg", "wav", "mp3"]:
         var f := "res://assets/sfx/%s.%s" % [base, ext]
         if ResourceLoader.exists(f):
             return load(f)
-    return fallback
+    return fallback.call()
 
 ## ~2,5 giây tiếng búa đóng đinh vào gỗ (22/12 chủ: bỏ máy khoan, búa phải gõ rõ):
 ##  mỗi nhát "CỘC" = tiếng chát đầu búa (nhiễu rất ngắn, sáng) + thân gỗ ngân (3 cộng hưởng 210/520/1300 Hz tắt nhanh)

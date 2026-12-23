@@ -17,6 +17,7 @@ const STAGES := [
 const TIPS := [
     "Mẹo: ghép 2 món giống nhau để ra món ngon hơn.",
     "Mẹo: hết năng lượng thì bấm CHỒNG để bóc lột.",
+    "Mẹo: món chín cần thêm nguyên liệu, nấu lẩu nhớ có cà chua và tôm.",
     "Mẹo: cất món chưa dùng vào KHO 12 ô.",
     "Mẹo: vòng quay miễn phí mỗi 4 giờ.",
     "Mẹo: chụm 2 ngón để phóng to khu nhà hàng.",
